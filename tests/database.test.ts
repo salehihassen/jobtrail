@@ -38,33 +38,38 @@ describe(`database (${env.kind})`, () => {
 		expect(ctx.database.kind).toBe(env.kind);
 	});
 
-	it("lets several replicas start on an empty database at once and migrates it once", async () => {
-		const { createContext } = await import("#/server/context");
-		const { config } = await import("#/server/config");
-		const fresh = await testEnvironment("replicas");
-		const settings = { ...config(), DATABASE_URL: fresh.databaseUrl };
-		const replicas = await Promise.all([1, 2, 3].map(() => createContext(settings)));
-		try {
-			const [first, ...others] = replicas;
-			if (!first) throw new Error("no replicas started");
-			// Each migration is recorded once, however many replicas raced to run it.
-			const { rows } = await sql<{ name: string }>`select name from kysely_migration`.execute(first.db);
-			const names = rows.map((row) => row.name);
-			expect(names.length).toBeGreaterThan(0);
-			expect(new Set(names).size).toBe(names.length);
-			// And they all see what one of them writes.
-			const { user } = await first.auth.api.signUpEmail({
-				body: { email: "replica@example.com", password: "a-long-password", name: "Replica" },
-			});
-			const made = await createApplication(first.db, user.id, { company: "Shared", title: "Role", status: "saved" });
-			for (const replica of others) {
-				expect((await getApplication(replica.db, user.id, made.id)).company).toBe("Shared");
+	// Only PostgreSQL deployments run replicas; a SQLite file belongs to one
+	// process, so the app takes no lock there.
+	it.skipIf(env.kind === "sqlite")(
+		"lets several replicas start on an empty database at once and migrates it once",
+		async () => {
+			const { createContext } = await import("#/server/context");
+			const { config } = await import("#/server/config");
+			const fresh = await testEnvironment("replicas");
+			const settings = { ...config(), DATABASE_URL: fresh.databaseUrl };
+			const replicas = await Promise.all([1, 2, 3].map(() => createContext(settings)));
+			try {
+				const [first, ...others] = replicas;
+				if (!first) throw new Error("no replicas started");
+				// Each migration is recorded once, however many replicas raced to run it.
+				const { rows } = await sql<{ name: string }>`select name from kysely_migration`.execute(first.db);
+				const names = rows.map((row) => row.name);
+				expect(names.length).toBeGreaterThan(0);
+				expect(new Set(names).size).toBe(names.length);
+				// And they all see what one of them writes.
+				const { user } = await first.auth.api.signUpEmail({
+					body: { email: "replica@example.com", password: "a-long-password", name: "Replica" },
+				});
+				const made = await createApplication(first.db, user.id, { company: "Shared", title: "Role", status: "saved" });
+				for (const replica of others) {
+					expect((await getApplication(replica.db, user.id, made.id)).company).toBe("Shared");
+				}
+			} finally {
+				await Promise.all(replicas.map((replica) => replica.database.close()));
+				await fresh.cleanup();
 			}
-		} finally {
-			await Promise.all(replicas.map((replica) => replica.database.close()));
-			await fresh.cleanup();
-		}
-	});
+		},
+	);
 
 	it("searches company and title without regard to case", async () => {
 		await createApplication(ctx.db, userId, { company: "MegaCorp", title: "Staff Engineer", status: "saved" });
