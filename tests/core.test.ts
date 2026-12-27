@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { companyFromUrl } from "#/lib/job-url";
@@ -15,12 +13,15 @@ import {
 } from "#/server/applications";
 import type { AppContext } from "#/server/context";
 import { listDocuments, UploadError, uploadDocument } from "#/server/documents";
+import { testEnvironment } from "./support/database";
 
-// One throwaway SQLite database and file directory for the whole suite.
-const dir = mkdtempSync(join(tmpdir(), "jobtrail-test-"));
+// One throwaway database (SQLite, or PostgreSQL with TEST_POSTGRES_URL) and
+// file directory for the whole suite.
+const env = await testEnvironment("core");
+const { dir } = env;
 Object.assign(process.env, {
 	NODE_ENV: "test",
-	DATABASE_URL: `sqlite:${join(dir, "test.db")}`,
+	DATABASE_URL: env.databaseUrl,
 	STORAGE_DIR: join(dir, "files"),
 	PUBLIC_URL: "http://localhost:3000",
 	ALLOW_SIGNUP: "true",
@@ -40,7 +41,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await ctx?.database.close();
-	rmSync(dir, { recursive: true, force: true });
+	await env.cleanup();
 });
 
 describe("applications", () => {

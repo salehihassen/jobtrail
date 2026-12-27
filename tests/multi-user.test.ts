@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApplication, getApplication, listApplications } from "#/server/applications";
@@ -7,13 +6,15 @@ import type { AppContext } from "#/server/context";
 import { uploadDocument } from "#/server/documents";
 import { createInvite, describeInvite, listMembers, removeAccount, roleOf, setRole } from "#/server/members";
 import { saveResume } from "#/server/resumes";
+import { testEnvironment } from "./support/database";
 
 // Sign-up is closed here, as it is by default: after the first account,
 // people join only with an invite.
-const dir = mkdtempSync(join(tmpdir(), "jobtrail-people-"));
+const env = await testEnvironment("people");
+const { dir } = env;
 Object.assign(process.env, {
 	NODE_ENV: "test",
-	DATABASE_URL: `sqlite:${join(dir, "test.db")}`,
+	DATABASE_URL: env.databaseUrl,
 	STORAGE_DIR: join(dir, "files"),
 	PUBLIC_URL: "http://localhost:3000",
 	ALLOW_SIGNUP: "false",
@@ -36,7 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await ctx?.database.close();
-	rmSync(dir, { recursive: true, force: true });
+	await env.cleanup();
 });
 
 describe("people", () => {

@@ -39,7 +39,7 @@ For development, `pnpm dev` serves the app with hot reload on port 3000.
 | --- | --- | --- |
 | `PUBLIC_URL` | `http://localhost:3000` | The address people open; also the sign-in origin. |
 | `AUTH_SECRET` | (required in production) | At least 32 random characters. |
-| `DATABASE_URL` | `sqlite:./data/jobtrail.db` | Or `postgres://user:pass@host/db`. Migrations run at start. |
+| `DATABASE_URL` | `sqlite:./data/jobtrail.db` | Or `postgres://user:pass@host/db` (PostgreSQL 14 or later). Migrations run at start. |
 | `STORAGE_DRIVER` | `local` | `s3` for any S3-compatible bucket (Garage, MinIO, R2, AWS). |
 | `STORAGE_DIR` | `./data/files` | Where `local` storage keeps uploads. |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | | Required when `STORAGE_DRIVER=s3`. |
@@ -102,7 +102,16 @@ pnpm test        # Vitest: tracker, documents, REST and MCP, people and keys
 pnpm build       # Production build into .output/
 ```
 
+Tests use a throwaway SQLite database by default. To run them on PostgreSQL instead, point `TEST_POSTGRES_URL` at a
+server where the tests can create databases; each test file gets its own, dropped afterward:
+
+```sh
+docker run -d --rm --name jobtrail-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18-alpine
+TEST_POSTGRES_URL=postgres://postgres:postgres@localhost:5432/postgres pnpm test
+```
+
 Stack: TanStack Start (React 19, file-based routes, server functions), Tailwind CSS 4, Better Auth, Kysely on
 `node:sqlite` or `pg`.
 
-GitHub Actions runs the same checks on every pull request and every push to `main`.
+GitHub Actions runs the same checks on every pull request and every push to `main`, and runs the tests a second time
+on PostgreSQL 14 and 18.
