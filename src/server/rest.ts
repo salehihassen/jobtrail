@@ -21,8 +21,17 @@ import {
 	updateApplication,
 } from "./applications";
 import { deleteDocument, listDocuments, readDocument, uploadDocument } from "./documents";
-import { exportAccount } from "./export";
-import { authenticate, type Caller, contentDisposition, errorResponse, json, preflight, problem } from "./http";
+import { exportStream } from "./export";
+import {
+	authenticate,
+	type Caller,
+	contentDisposition,
+	errorResponse,
+	json,
+	preflight,
+	problem,
+	withCors,
+} from "./http";
 import { openApiDocument } from "./openapi";
 import { getOverview } from "./overview";
 import { deleteResume, getProfile, getResume, listResumes, saveProfile, saveResume } from "./resumes";
@@ -43,7 +52,16 @@ const log = (caller: Caller, summary: string, applicationId: string | null) =>
 // [method, path pattern, handler]; ":" segments are captured in order.
 const routes: [string, string, Handler][] = [
 	["GET", "me", async ({ userId, source, actor }) => json({ userId, source, key: actor })],
-	["GET", "export", async ({ app, userId }) => json(await exportAccount(app.db, app.storage, userId))],
+	[
+		"GET",
+		"export",
+		async ({ app, userId }) =>
+			withCors(
+				new Response(await exportStream(app.db, app.storage, userId), {
+					headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+				}),
+			),
+	],
 	["GET", "overview", async ({ app, userId }) => json(await getOverview(app.db, userId))],
 	[
 		"GET",

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApplication, updateApplication } from "#/server/applications";
 import type { AppContext } from "#/server/context";
 import { uploadDocument } from "#/server/documents";
+import type { AccountExport } from "#/server/export";
 import { createInvite } from "#/server/members";
 import { saveProfile, saveResume } from "#/server/resumes";
 import { testEnvironment } from "./support/database";
@@ -25,6 +26,10 @@ let member: string;
 const signIn = (email: string, password: string) =>
 	ctx.auth.api.signInEmail({ body: { email, password }, asResponse: true });
 const cookieOf = (response: Response) => response.headers.get("set-cookie")?.split(";")[0] ?? "";
+const readExport = async (userId: string): Promise<AccountExport> => {
+	const { exportStream } = await import("#/server/export");
+	return JSON.parse(await new Response(await exportStream(ctx.db, ctx.storage, userId)).text());
+};
 
 beforeAll(async () => {
 	const { app } = await import("#/server/context");
@@ -71,7 +76,7 @@ describe("password reset links", () => {
 		).rejects.toThrow();
 	});
 
-	it("sends nothing anywhere when someone asks for a reset from the sign-in API", async () => {
+	it("hands no link to a reset requested outside an admin's request", async () => {
 		const response = await ctx.auth.api.requestPasswordReset({
 			body: { email: "admin@example.com" },
 			asResponse: true,
@@ -81,6 +86,38 @@ describe("password reset links", () => {
 		expect(response.status).toBe(200);
 		expect(await response.text()).not.toMatch(/token=/);
 		expect((await signIn("admin@example.com", "a-long-password")).status).toBe(200);
+	});
+
+	it("keeps only the newest link working, and none once the password changes", async () => {
+		const { createResetLink } = await import("#/server/passwords");
+		const tokenOf = (url: string) => new URL(url).searchParams.get("token") ?? "";
+		const first = tokenOf((await createResetLink(ctx, member)).url);
+		const second = tokenOf((await createResetLink(ctx, member)).url);
+		await expect(
+			ctx.auth.api.resetPassword({ body: { token: first, newPassword: "first-link-password" } }),
+		).rejects.toThrow();
+
+		// Changing the password another way retires the outstanding link too.
+		const session = cookieOf(await signIn("member@example.com", "a-brand-new-password"));
+		await ctx.auth.api.changePassword({
+			body: { currentPassword: "a-brand-new-password", newPassword: "member-changed-password" },
+			headers: new Headers({ cookie: session }),
+		});
+		await expect(
+			ctx.auth.api.resetPassword({ body: { token: second, newPassword: "second-link-password" } }),
+		).rejects.toThrow();
+		expect((await signIn("member@example.com", "member-changed-password")).status).toBe(200);
+	});
+
+	it("doesn't offer password resets over HTTP", async () => {
+		const response = await ctx.auth.handler(
+			new Request("http://localhost:3000/api/auth/request-password-reset", {
+				method: "POST",
+				headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+				body: JSON.stringify({ email: "member@example.com" }),
+			}),
+		);
+		expect(response.status).toBe(404);
 	});
 
 	it("refuses a link for an account that doesn't exist", async () => {
@@ -110,7 +147,6 @@ describe("changing a password", () => {
 
 describe("exporting an account", () => {
 	it("includes everything the account owns and nothing of anyone else's", async () => {
-		const { exportAccount } = await import("#/server/export");
 		const mine = await createApplication(ctx.db, member, {
 			company: "Acme",
 			title: "Engineer",
@@ -131,7 +167,7 @@ describe("exporting an account", () => {
 			1024 * 1024,
 		);
 
-		const data = await exportAccount(ctx.db, ctx.storage, member);
+		const data = await readExport(member);
 		expect(data.format).toBe("jobtrail-export");
 		expect(data.applications.map((a) => a.company)).toEqual(["Acme"]);
 		expect(data.applications[0]?.stageDates).toEqual({ saved: "2026-12-01", applied: "2026-12-03" });
@@ -139,6 +175,8 @@ describe("exporting an account", () => {
 		expect(data.resumes.map((r) => r.content)).toEqual(["# Member\n\nSkills"]);
 		expect(data.profile.firstName).toBe("Mem");
 		expect(data.documents).toHaveLength(1);
+		expect(data.documents[0]?.size).toBe(15);
+		expect(data.documents[0]).not.toHaveProperty("storageKey");
 		expect(Buffer.from(data.documents[0]?.base64 ?? "", "base64").toString()).toBe("%PDF-1.4 member");
 		expect(JSON.stringify(data)).not.toContain("Admin's secret");
 	});
@@ -150,7 +188,26 @@ describe("exporting an account", () => {
 			new Request("http://localhost:3000/api/v1/export", { headers: { authorization: `Bearer ${key}` } }),
 		);
 		expect(response.status).toBe(200);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
 		const body = (await response.json()) as { applications: { company: string }[] };
 		expect(body.applications.map((a) => a.company)).toEqual(["Acme"]);
+	});
+
+	it("fails rather than leaving out a file storage can't read", async () => {
+		const failing = {
+			...ctx.storage,
+			get: async () => {
+				throw new Error("storage is down");
+			},
+		};
+		const { exportStream } = await import("#/server/export");
+		const stream = await exportStream(ctx.db, failing, member);
+		await expect(new Response(stream).text()).rejects.toThrow(/storage is down/);
+	});
+
+	it("writes valid JSON for an account with no files", async () => {
+		const data = await readExport(admin);
+		expect(data.documents).toEqual([]);
+		expect(data.applications.map((a) => a.company)).toEqual(["Admin's secret"]);
 	});
 });

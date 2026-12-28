@@ -6,7 +6,11 @@ import type { Storage } from "./storage";
 // Everything one account owns, as one JSON document: applications with their
 // timelines and notes, resumes, the profile, activity and uploaded files
 // (base64). Sessions and API keys are left out.
-export async function exportAccount(db: Kysely<Database>, storage: Storage, userId: string) {
+//
+// exportAccount gathers everything but the file contents; exportStream
+// writes the document, reading files one at a time so memory stays at about
+// one file however many there are.
+export async function exportAccount(db: Kysely<Database>, userId: string) {
 	const [applications, stages, resumes, documents, activity, profile] = await Promise.all([
 		db.selectFrom("application").selectAll().where("user_id", "=", userId).orderBy("created_at").execute(),
 		db
@@ -59,22 +63,6 @@ export async function exportAccount(db: Kysely<Database>, storage: Storage, user
 			createdAt: r.created_at,
 			updatedAt: r.updated_at,
 		})),
-		documents: await Promise.all(
-			documents.map(async (d) => {
-				const body = await storage.get(d.storage_key).catch(() => null);
-				return {
-					id: d.id,
-					applicationId: d.application_id,
-					kind: d.kind,
-					filename: d.filename,
-					contentType: d.content_type,
-					size: d.size,
-					createdAt: d.created_at,
-					// Null if the file is missing from storage.
-					base64: body ? Buffer.from(body).toString("base64") : null,
-				};
-			}),
-		),
 		activity: activity.map((e) => ({
 			applicationId: e.application_id,
 			source: e.source,
@@ -82,5 +70,53 @@ export async function exportAccount(db: Kysely<Database>, storage: Storage, user
 			summary: e.summary,
 			createdAt: e.created_at,
 		})),
+		// Last, so exportStream can append each file's contents after the rest.
+		documents: documents.map((d) => ({
+			id: d.id,
+			applicationId: d.application_id,
+			kind: d.kind,
+			filename: d.filename,
+			contentType: d.content_type,
+			// bigint: a string from PostgreSQL, a number from SQLite.
+			size: Number(d.size),
+			createdAt: d.created_at,
+			storageKey: d.storage_key,
+		})),
 	};
+}
+
+export type AccountExport = Omit<Awaited<ReturnType<typeof exportAccount>>, "documents"> & {
+	documents: (Omit<Awaited<ReturnType<typeof exportAccount>>["documents"][number], "storageKey"> & {
+		// Null when the file is missing from storage.
+		base64: string | null;
+	})[];
+};
+
+// The export as a stream of JSON text. Metadata is read before the first
+// byte, so a database error still fails the request; a storage error while
+// reading a file aborts the stream, leaving an incomplete download rather
+// than a file that looks complete.
+export async function exportStream(db: Kysely<Database>, storage: Storage, userId: string) {
+	const { documents, ...rest } = await exportAccount(db, userId);
+	const encoder = new TextEncoder();
+	const head = JSON.stringify(rest, null, 2).replace(/\n}$/, ',\n  "documents": [');
+	let next = 0;
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(encoder.encode(head));
+		},
+		async pull(controller) {
+			const doc = documents[next];
+			if (!doc) {
+				controller.enqueue(encoder.encode(`${documents.length ? "\n" : ""}  ]\n}\n`));
+				controller.close();
+				return;
+			}
+			const { storageKey, ...info } = doc;
+			const body = await storage.get(storageKey);
+			const entry = { ...info, base64: body ? Buffer.from(body).toString("base64") : null };
+			controller.enqueue(encoder.encode(`${next === 0 ? "\n" : ",\n"}    ${JSON.stringify(entry)}`));
+			next++;
+		},
+	});
 }

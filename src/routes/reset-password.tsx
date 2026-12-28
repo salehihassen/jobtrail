@@ -28,18 +28,23 @@ function ResetPassword() {
 		}
 		setBusy(true);
 		setError(null);
-		const result = await authClient.resetPassword({ newPassword: password, token: token ?? "" });
-		setBusy(false);
-		if (result.error) {
-			setError(
-				result.error.code === "INVALID_TOKEN"
-					? "This link has expired or was already used. Ask an admin for a new one."
-					: (result.error.message ?? "That didn't work. Try again."),
-			);
-			return;
+		try {
+			const result = await authClient.resetPassword({ newPassword: password, token: token ?? "" });
+			if (result.error) {
+				setError(
+					result.error.code === "INVALID_TOKEN"
+						? "This link has expired or was already used. Ask an admin for a new one."
+						: (result.error.message ?? "That didn't work. Try again."),
+				);
+				return;
+			}
+			setDone(true);
+			await router.invalidate();
+		} catch {
+			setError("Couldn't reach the server. Check your connection and try again.");
+		} finally {
+			setBusy(false);
 		}
-		setDone(true);
-		await router.invalidate();
 	}
 
 	return (

@@ -85,13 +85,17 @@ function People({ people }: { people: PeopleData }) {
 	const [link, setLink] = useState<{ url: string; email: string | null } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [removing, setRemoving] = useState<string | null>(null);
-	const [reset, setReset] = useState<{ url: string; email: string; hours: number } | null>(null);
+	const [reset, setReset] = useState<{ userId: string; url: string; email: string; hours: number } | null>(null);
+	const [resetting, setResetting] = useState<string | null>(null);
 
 	async function resetLink(userId: string) {
+		setResetting(userId);
 		try {
-			setReset(await passwordResetLink({ data: { userId } }));
+			setReset({ userId, ...(await passwordResetLink({ data: { userId } })) });
 		} catch (error) {
 			toast(errorMessage(error), { tone: "error" });
+		} finally {
+			setResetting(null);
 		}
 	}
 
@@ -214,8 +218,14 @@ function People({ people }: { people: PeopleData }) {
 							</select>
 						</label>
 						{!m.you && (
-							<button type="button" className="btn-quiet !py-1 text-sm" onClick={() => resetLink(m.id)}>
-								Reset password
+							<button
+								type="button"
+								className="btn-quiet !py-1 text-sm"
+								aria-label={`Reset password for ${m.email}`}
+								disabled={resetting === m.id}
+								onClick={() => resetLink(m.id)}
+							>
+								{resetting === m.id ? "Creating link…" : "Reset password"}
 							</button>
 						)}
 						{!m.you &&
@@ -224,7 +234,12 @@ function People({ people }: { people: PeopleData }) {
 									<button
 										type="button"
 										className="btn-danger !py-1"
-										onClick={() => run(() => removePerson({ data: { userId: m.id } }), `Removed ${m.email}`)}
+										onClick={() =>
+											run(async () => {
+												await removePerson({ data: { userId: m.id } });
+												if (reset?.userId === m.id) setReset(null);
+											}, `Removed ${m.email}`)
+										}
 									>
 										Delete account and data
 									</button>
@@ -342,22 +357,27 @@ function ChangePassword() {
 		}
 		setBusy(true);
 		setError(null);
-		const result = await authClient.changePassword({
-			currentPassword: String(form.get("current")),
-			newPassword,
-			revokeOtherSessions: true,
-		});
-		setBusy(false);
-		if (result.error) {
-			setError(
-				result.error.code === "INVALID_PASSWORD"
-					? "Your current password isn't right."
-					: (result.error.message ?? "That didn't work. Try again."),
-			);
-			return;
+		try {
+			const result = await authClient.changePassword({
+				currentPassword: String(form.get("current")),
+				newPassword,
+				revokeOtherSessions: true,
+			});
+			if (result.error) {
+				setError(
+					result.error.code === "INVALID_PASSWORD"
+						? "Your current password isn't right."
+						: (result.error.message ?? "That didn't work. Try again."),
+				);
+				return;
+			}
+			formElement.reset();
+			toast("Password changed. Other devices are signed out.");
+		} catch {
+			setError("Couldn't reach the server. Check your connection and try again.");
+		} finally {
+			setBusy(false);
 		}
-		formElement.reset();
-		toast("Password changed. Other devices are signed out.");
 	}
 
 	return (
