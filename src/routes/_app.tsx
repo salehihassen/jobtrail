@@ -95,7 +95,7 @@ function AppLayout() {
 				{/* On phones the pages move to a tab bar within thumb reach. */}
 				<nav
 					aria-label="Main"
-					className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-rule bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+					className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-rule bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
 				>
 					{nav.map((item) => (
 						<Link

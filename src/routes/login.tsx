@@ -123,6 +123,9 @@ function Login() {
 			{!signupOpen && mode === "signin" && (
 				<p className="mt-6 text-sm text-muted">New here? Ask an admin of this site for an invite link.</p>
 			)}
+			{mode === "signin" && !firstRun && (
+				<p className="mt-2 text-sm text-muted">Forgot your password? Ask an admin of this site for a reset link.</p>
+			)}
 			{signupOpen && !firstRun && (
 				<button
 					type="button"

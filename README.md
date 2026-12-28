@@ -31,6 +31,11 @@ Open the address and create the first account; it becomes the admin. After that,
 creates under **Settings → People** (or set `ALLOW_SIGNUP=true` to let anyone sign up). Every account has its own private
 tracker: admins manage who has an account but can't see anyone's applications, resumes or files.
 
+Jobtrail sends no email. If someone forgets their password, an admin creates a one-time reset link for them under
+**Settings → People** (it expires in 24 hours and signs them out everywhere). Keep at least two admins so an admin can
+recover too. Everyone can change their password and download all their data (one JSON file, uploaded files included)
+under **Settings → Your account**; scripts can fetch the same file from `GET /api/v1/export`.
+
 For development, `pnpm dev` serves the app with hot reload on port 3000.
 
 ## Configuration

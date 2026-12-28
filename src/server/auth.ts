@@ -5,6 +5,7 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 import type { Config } from "./config";
 import type { Db } from "./db";
 import { addMember, claimInvite, countUsers, finishInvite, PeopleError } from "./members";
+import { deliverResetToken, forgetResetLinks, resetLinkHours } from "./passwords";
 
 // Sign-up sends the invite token in this header.
 export const inviteHeader = "x-jobtrail-invite";
@@ -20,11 +21,29 @@ export function createAuth(config: Config, { db, dialect, kind }: Db) {
 		secret: config.AUTH_SECRET ?? "jobtrail-development-secret-change-me",
 		trustedOrigins: config.TRUSTED_ORIGINS,
 		database: { dialect, type: kind },
-		emailAndPassword: { enabled: true, minPasswordLength: 10 },
+		emailAndPassword: {
+			enabled: true,
+			minPasswordLength: 10,
+			// No email is sent: admins create reset links (see passwords.ts).
+			sendResetPassword: async ({ user, token }) => deliverResetToken(user.id, token),
+			resetPasswordTokenExpiresIn: resetLinkHours * 60 * 60,
+			revokeSessionsOnPasswordReset: true,
+		},
 		// Every replica must see the same counts.
 		rateLimit: { storage: "database" },
+		// Reset links come only from admins (see passwords.ts); nobody can ask
+		// for one over HTTP. Server code still calls the endpoint directly.
+		disabledPaths: ["/request-password-reset"],
 		telemetry: { enabled: false },
 		databaseHooks: {
+			// A new password, however it was set, retires outstanding reset links.
+			account: {
+				update: {
+					async after(account) {
+						if (account.userId) await forgetResetLinks(db, account.userId);
+					},
+				},
+			},
 			user: {
 				create: {
 					// Who may create an account: the very first person, anyone while
