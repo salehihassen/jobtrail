@@ -1,0 +1,12 @@
+# Settings that aren't secret. See the README's Configuration table.
+# AUTH_SECRET (and DATABASE_URL and S3 keys, on PostgreSQL) come from the
+# "jobtrail" Secret, which you create yourself:
+#   kubectl create secret generic jobtrail --from-literal=AUTH_SECRET="$(openssl rand -hex 32)"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jobtrail
+data:
+  PUBLIC_URL: https://jobs.example.com
+  ALLOW_SIGNUP: "false"
+  MAX_UPLOAD_MB: "10"

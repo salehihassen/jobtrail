@@ -23,6 +23,12 @@ export function createAuth(config: Config, { db, dialect, kind }: Db) {
 		emailAndPassword: { enabled: true, minPasswordLength: 10 },
 		// Every replica must see the same counts.
 		rateLimit: { storage: "database" },
+		advanced: {
+			ipAddress: {
+				...(config.CLIENT_IP_HEADERS.length ? { ipAddressHeaders: config.CLIENT_IP_HEADERS } : {}),
+				...(config.TRUSTED_PROXIES.length ? { trustedProxies: config.TRUSTED_PROXIES } : {}),
+			},
+		},
 		telemetry: { enabled: false },
 		databaseHooks: {
 			user: {

@@ -19,6 +19,37 @@ A self-hosted job application tracker. Every application you send, and where it 
 
 ## Run it
 
+### Docker
+
+```sh
+docker run -d --name jobtrail -p 3000:3000 -v jobtrail-data:/data \
+  -e AUTH_SECRET="$(openssl rand -hex 32)" -e PUBLIC_URL=http://localhost:3000 \
+  ghcr.io/salehihassen/jobtrail:main
+```
+
+The image runs as a non-root user and works with a read-only root filesystem. The SQLite database and uploaded files
+live in `/data`. Images are built for amd64 and arm64 from `main` (`:main`, `:sha-<commit>`) and from version tags.
+
+### Kubernetes (k3s)
+
+Two kustomize setups live in [`deploy/kubernetes`](deploy/kubernetes):
+
+- **`sqlite`**: one Pod with a 2 GiB volume. The smallest setup; k3s's default `local-path` storage works.
+- **`postgres`**: two or more stateless replicas on PostgreSQL and an S3-compatible bucket, with a
+  PodDisruptionBudget. Migrations take a lock, so replicas can start together.
+
+```sh
+kubectl create namespace jobtrail
+kubectl -n jobtrail create secret generic jobtrail --from-literal=AUTH_SECRET="$(openssl rand -hex 32)"
+# Set PUBLIC_URL in config.yaml and the host in ingress.yaml, then:
+kubectl -n jobtrail apply -k deploy/kubernetes/sqlite
+```
+
+For your own cluster, make a kustomization that lists `deploy/kubernetes/sqlite` (or `postgres`) as a resource and
+patches the ConfigMap, Ingress host and image tag. The `postgres` folder's kustomization lists the extra Secret keys.
+
+### From source
+
 Requires Node 24 or later and pnpm.
 
 ```sh
@@ -46,9 +77,18 @@ For development, `pnpm dev` serves the app with hot reload on port 3000.
 | `MAX_UPLOAD_MB` | `10` | Largest file people can attach. |
 | `ALLOW_SIGNUP` | `false` | Let anyone sign up, not only people with an invite. |
 | `TRUSTED_ORIGINS` | | Comma-separated extra origins allowed to sign in, such as a browser extension's. |
+| `CLIENT_IP_HEADERS` | `x-forwarded-for` | Comma-separated headers your proxy sets to the client's IP, used for sign-in rate limits. List only headers the proxy overwrites. |
+| `TRUSTED_PROXIES` | | Comma-separated proxy IPs or CIDRs, needed when the IP header holds a chain of addresses. |
+| `HOST`, `PORT` | `0.0.0.0`, `3000` | Where the server listens. |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | | Turn on AI tailoring through an OpenAI-compatible endpoint. |
 
 Health checks: `/healthz` (the process is up) and `/readyz` (the database and storage answer).
+
+Run it behind a reverse proxy that **overwrites** the client IP header. Exposed directly, anyone can send a made-up
+`X-Forwarded-For` to dodge sign-in rate limits, and honest visitors share one limit. Traefik (k3s's default) and Caddy
+overwrite `X-Forwarded-For` by default. On nginx, add `proxy_set_header X-Real-IP $remote_addr;` and set
+`CLIENT_IP_HEADERS=x-real-ip`; nginx's usual `$proxy_add_x_forwarded_for` appends to what the client sent. If the
+header holds a chain of proxies, list them in `TRUSTED_PROXIES`.
 
 ## Agents
 

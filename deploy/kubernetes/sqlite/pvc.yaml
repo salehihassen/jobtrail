@@ -1,0 +1,10 @@
+# The SQLite database and uploaded files. k3s's default local-path class works.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jobtrail-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

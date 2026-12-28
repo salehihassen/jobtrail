@@ -6,6 +6,16 @@ const optional = z
 	.trim()
 	.transform((value) => value || undefined)
 	.optional();
+// A comma-separated list.
+const list = z
+	.string()
+	.default("")
+	.transform((value) =>
+		value
+			.split(",")
+			.map((item) => item.trim())
+			.filter(Boolean),
+	);
 
 const schema = z.object({
 	NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
@@ -15,15 +25,12 @@ const schema = z.object({
 	PUBLIC_URL: z.url().default("http://localhost:3000"),
 	// Comma-separated extra origins allowed to sign in, such as a
 	// chrome-extension:// or moz-extension:// origin.
-	TRUSTED_ORIGINS: z
-		.string()
-		.default("")
-		.transform((value) =>
-			value
-				.split(",")
-				.map((origin) => origin.trim())
-				.filter(Boolean),
-		),
+	TRUSTED_ORIGINS: list,
+	// Which request headers carry the client's IP (for sign-in rate limits),
+	// and which proxies may add to them. Better Auth reads a single-address
+	// x-forwarded-for by default, which is what Traefik in k3s sends.
+	CLIENT_IP_HEADERS: list,
+	TRUSTED_PROXIES: list.pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]))),
 	AUTH_SECRET: optional,
 	// Anyone may create an account while no account exists. Set to true to
 	// keep sign-up open after that.
