@@ -70,7 +70,7 @@ function Agents() {
 		script: {
 			label: "Track a job you applied to",
 			code: `curl ${base}/api/v1/applications/capture \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"company":"Acme","title":"Engineer","url":"https://jobs.example.com/123","status":"applied"}'`,
-			hint: "Sending the same posting link again updates it instead of adding a duplicate.",
+			hint: `Sending the same posting link again updates it instead of adding a duplicate. For the Jobtrail browser extension, paste ${base} and the key into its settings.`,
 		},
 	};
 	const shown = setup[created?.client ?? client];

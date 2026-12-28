@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>Jobtrail</title>
+	<link rel="stylesheet" href="style.css" />
+	<style>
+		body { width: 340px; }
+		header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--rule); background: var(--surface); }
+		main { padding: 14px; }
+	</style>
+</head>
+<body>
+	<header>
+		<h1><img src="icons/32.png" alt="" /> Jobtrail</h1>
+		<a href="options.html" target="_blank" class="muted" id="settings">Settings</a>
+	</header>
+	<main>
+		<section id="setup" class="stack" hidden>
+			<p>Connect the extension to your Jobtrail to save postings and fill applications.</p>
+			<a class="button primary" href="options.html" target="_blank">Connect</a>
+		</section>
+
+		<section id="unsupported" class="stack" hidden>
+			<p>Open a job posting or an application form, then click the Jobtrail icon again.</p>
+		</section>
+
+		<form id="posting" class="stack" hidden>
+			<label>Company <input name="company" required maxlength="200" /></label>
+			<label>Role <input name="title" required maxlength="200" /></label>
+			<label>Location <input name="location" maxlength="200" /></label>
+			<label>Status
+				<select name="status">
+					<option value="saved">Saved, not applied yet</option>
+					<option value="applied">Applied</option>
+				</select>
+			</label>
+			<div class="row">
+				<button type="submit" class="primary" id="save">Save to Jobtrail</button>
+				<button type="button" id="fill">Autofill form</button>
+			</div>
+			<p id="message" class="status" role="status" hidden></p>
+			<p class="muted" id="where"></p>
+		</form>
+	</main>
+	<script type="module" src="popup.js"></script>
+</body>
+</html>

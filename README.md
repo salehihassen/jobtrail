@@ -12,6 +12,8 @@ A self-hosted job application tracker. Every application you send, and where it 
 - **Agent first.** An MCP endpoint and a REST API (with an OpenAPI spec) let Claude Code and other agents, scripts and a
   browser extension triage postings, add notes, update stages and save tailored resumes. One account can hold any
   number of keys, one per machine or client.
+- **A browser extension** for Chrome and Firefox saves the posting you're looking at, fills application forms from your
+  profile and saved answers, and records an application when you submit it on Greenhouse, Lever, Ashby or Workday.
 - **Multi-user.** One instance serves many people, each with a private tracker. Sign-up is by invite.
 - **Optional AI tailoring** through any OpenAI-compatible endpoint, such as CLIProxyAPI, Ollama or LiteLLM.
 - **Small to run.** One Node process with SQLite and local files, or stateless replicas on PostgreSQL and S3-compatible
@@ -93,10 +95,29 @@ curl https://jobs.example.com/api/v1/applications/capture \
 
 The full API is described at `/api/v1/openapi.json`.
 
+## Browser extension
+
+The extension in [`extension/`](extension) works in Chrome, Edge and Firefox (140 or later) from the same files, with no
+build step.
+
+1. **Install it.** In Chrome or Edge, open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and
+   pick the `extension` folder. In Firefox, open `about:debugging#/runtime/this-firefox` and choose **Load Temporary
+   Add-on** (pick `extension/manifest.json`); for a permanent install, sign it as an unlisted add-on on
+   addons.mozilla.org. Every CI run also attaches the packaged `jobtrail-extension.zip`.
+2. **Connect it.** Its settings page opens on install. Create a key on the **Agents** page (one per browser, such as
+   "Firefox on laptop") and paste your Jobtrail address and the key.
+3. **Use it.** On a job posting, click the toolbar button to save it (company, role and location are read from the
+   page; edit them first if you like) or to **Autofill** the application form. Filled fields are outlined in green and
+   nothing is submitted for you. When you submit an application on Greenhouse, Lever, Ashby or Workday it's added as
+   applied and the toolbar icon shows ✓; turn that off in the extension's settings.
+
+The extension talks only to your Jobtrail. It reads a page when you click its button, or on the four sites above when
+you submit an application.
+
 ## Development
 
 ```sh
-pnpm typecheck   # TypeScript
+pnpm typecheck   # TypeScript, and the extension's JavaScript
 pnpm check       # Biome lint and format check
 pnpm test        # Vitest: tracker, documents, REST and MCP, people and keys
 pnpm build       # Production build into .output/
