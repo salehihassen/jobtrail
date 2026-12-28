@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { type Kysely, PostgresAdapter, sql, type Transaction } from "kysely";
 import { z } from "zod";
 import {
 	type ApplicationInput,
@@ -15,6 +15,7 @@ import {
 import type { ApplicationRow, Database } from "./db/schema";
 
 type DB = Kysely<Database>;
+type Trx = Transaction<Database>;
 
 export class NotFoundError extends Error {
 	constructor(what = "Application") {
@@ -150,39 +151,47 @@ export async function createApplication(
 	source: Source = "manual",
 ): Promise<Application> {
 	const data = applicationInput.parse(input);
+	const id = await db.transaction().execute((trx) => insertApplication(trx, userId, data, source));
+	return getApplication(db, userId, id);
+}
+
+async function insertApplication(
+	trx: Trx,
+	userId: string,
+	data: z.output<typeof applicationInput>,
+	source: Source,
+): Promise<string> {
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
 	const date = data.date ?? today();
-	await db.transaction().execute(async (trx) => {
-		await trx
-			.insertInto("application")
-			.values({
-				id,
-				user_id: userId,
-				company: data.company,
-				title: data.title,
-				location: data.location,
-				job_type: data.jobType,
-				salary: data.salary,
-				url: data.url ? normalizeUrl(data.url) : null,
-				description: data.description,
-				notes: data.notes ?? "",
-				status: data.status,
-				favorite: data.favorite ? 1 : 0,
-				priority: data.priority ?? null,
-				archived: 0,
-				source,
-				created_at: now,
-				updated_at: now,
-			})
-			.execute();
-		const stageRows: { application_id: string; stage: Stage; date: string }[] = [
-			{ application_id: id, stage: "saved", date },
-		];
-		if (data.status !== "saved") stageRows.push({ application_id: id, stage: data.status, date });
-		await trx.insertInto("application_stage").values(stageRows).execute();
-	});
-	return getApplication(db, userId, id);
+	await trx
+		.insertInto("application")
+		.values({
+			id,
+			user_id: userId,
+			company: data.company,
+			title: data.title,
+			location: data.location,
+			job_type: data.jobType,
+			salary: data.salary,
+			url: data.url ? normalizeUrl(data.url) : null,
+			description: data.description,
+			notes: data.notes ?? "",
+			status: data.status,
+			favorite: data.favorite ? 1 : 0,
+			priority: data.priority ?? null,
+			archived: 0,
+			source,
+			created_at: now,
+			updated_at: now,
+		})
+		.execute();
+	const stageRows: { application_id: string; stage: Stage; date: string }[] = [
+		{ application_id: id, stage: "saved", date },
+	];
+	if (data.status !== "saved") stageRows.push({ application_id: id, stage: data.status, date });
+	await trx.insertInto("application_stage").values(stageRows).execute();
+	return id;
 }
 
 // For the extension and agents: one application per posting. Re-sending a
@@ -194,16 +203,28 @@ export async function captureApplication(
 	source: Source,
 ): Promise<{ application: Application; created: boolean }> {
 	const data = applicationInput.parse(input);
-	const existing = data.url
-		? await db
-				.selectFrom("application")
-				.select(["id", "status"])
-				.where("user_id", "=", userId)
-				.where("url", "=", normalizeUrl(data.url))
-				.where("archived", "=", 0)
-				.executeTakeFirst()
-		: undefined;
-	if (!existing) return { application: await createApplication(db, userId, input, source), created: true };
+	if (!data.url) return { application: await createApplication(db, userId, data, source), created: true };
+	const url = normalizeUrl(data.url);
+
+	// Look up the posting and add it in one transaction, so the same capture
+	// sent twice at once (a double click, a retry) still makes one application.
+	// SQLite runs one transaction at a time, which is enough there; PostgreSQL
+	// replicas also take a lock on this account and URL until the transaction ends.
+	const found = await db.transaction().execute(async (trx) => {
+		if (trx.getExecutor().adapter instanceof PostgresAdapter) {
+			await sql`select pg_advisory_xact_lock(hashtextextended(${`capture:${userId}:${url}`}, 0))`.execute(trx);
+		}
+		const existing = await trx
+			.selectFrom("application")
+			.select(["id", "status"])
+			.where("user_id", "=", userId)
+			.where("url", "=", url)
+			.where("archived", "=", 0)
+			.executeTakeFirst();
+		return existing ?? { id: await insertApplication(trx, userId, data, source), status: null };
+	});
+	if (found.status === null) return { application: await getApplication(db, userId, found.id), created: true };
+	const existing = found;
 
 	const patch: ApplicationPatch = {};
 	for (const key of ["location", "jobType", "salary", "description"] as const) {

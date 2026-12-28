@@ -1,6 +1,12 @@
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApplication, getApplication, listApplications, updateApplication } from "#/server/applications";
+import {
+	captureApplication,
+	createApplication,
+	getApplication,
+	listApplications,
+	updateApplication,
+} from "#/server/applications";
 import type { AppContext } from "#/server/context";
 import { testEnvironment } from "./support/database";
 
@@ -101,5 +107,19 @@ describe(`database (${env.kind})`, () => {
 		expect(updated.priority).toBe("high");
 		expect(typeof updated.createdAt).toBe("string");
 		expect(Number.isNaN(Date.parse(updated.updatedAt))).toBe(false);
+	});
+
+	it("records a posting once when the same capture arrives several times at once", async () => {
+		// A double-clicked extension button, or a retry racing the first request.
+		const url = "https://jobs.example.com/race/42";
+		const results = await Promise.all(
+			Array.from({ length: 8 }, () =>
+				captureApplication(ctx.db, userId, { company: "Racy", title: "Engineer", url, status: "applied" }, "extension"),
+			),
+		);
+		const ids = new Set(results.map((result) => result.application.id));
+		expect(ids.size).toBe(1);
+		expect(results.filter((result) => result.created)).toHaveLength(1);
+		expect(await listApplications(ctx.db, userId, { url })).toHaveLength(1);
 	});
 });
