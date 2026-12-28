@@ -1,0 +1,155 @@
+:root {
+	color-scheme: light dark;
+	--ink: #17212b;
+	--muted: #5b6876;
+	--rule: #d9dee4;
+	--surface: #ffffff;
+	--canvas: #f4f6f8;
+	--accent: #17212b;
+	--accent-ink: #ffffff;
+	--ok: #15803d;
+	--danger: #b91c1c;
+	font:
+		14px / 1.45 system-ui,
+		-apple-system,
+		"Segoe UI",
+		sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ink: #e5eaf0;
+		--muted: #9aa6b2;
+		--rule: #334155;
+		--surface: #1b2530;
+		--canvas: #111820;
+		--accent: #e5eaf0;
+		--accent-ink: #111820;
+		--ok: #4ade80;
+		--danger: #f87171;
+	}
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	color: var(--ink);
+	background: var(--canvas);
+}
+h1 {
+	font-size: 15px;
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+h1 img {
+	width: 20px;
+	height: 20px;
+}
+p {
+	margin: 0;
+}
+a {
+	color: inherit;
+}
+.muted {
+	color: var(--muted);
+	font-size: 12.5px;
+}
+label {
+	display: block;
+	font-size: 12.5px;
+	font-weight: 600;
+}
+input,
+select,
+textarea {
+	display: block;
+	width: 100%;
+	margin-top: 4px;
+	padding: 7px 9px;
+	font: inherit;
+	color: var(--ink);
+	background: var(--surface);
+	border: 1px solid var(--rule);
+	border-radius: 6px;
+}
+button,
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 8px 12px;
+	font: inherit;
+	font-weight: 600;
+	border-radius: 6px;
+	border: 1px solid var(--rule);
+	cursor: pointer;
+	color: var(--ink);
+	background: var(--surface);
+	text-decoration: none;
+}
+button.primary,
+.button.primary {
+	background: var(--accent);
+	color: var(--accent-ink);
+	border-color: var(--accent);
+}
+button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+.stack > * + * {
+	margin-top: 10px;
+}
+.row {
+	display: flex;
+	gap: 8px;
+}
+.row > * {
+	flex: 1;
+}
+.status {
+	font-size: 13px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--rule);
+	background: var(--surface);
+}
+.status.ok {
+	border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+}
+.status.error {
+	border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+	color: var(--danger);
+}
+/* Live regions stay in the page so the first message is announced; empty, they take no room. */
+.status:empty {
+	padding: 0;
+	border: 0;
+	margin: 0;
+}
+.check {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+	font-weight: 400;
+	font-size: 13px;
+}
+.check input {
+	width: auto;
+	margin-top: 3px;
+}
+[hidden] {
+	/* biome-ignore lint/complexity/noImportantStyles: the hidden attribute must win over .button and other display rules. */
+	display: none !important;
+}
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+	outline: 2px solid #60a5fa;
+	outline-offset: 1px;
+}

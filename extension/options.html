@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Jobtrail settings</title>
+	<link rel="stylesheet" href="style.css" />
+	<style>
+		main { max-width: 34rem; margin: 0 auto; padding: 32px 16px; }
+		section { margin-top: 20px; padding: 18px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+		h2 { font-size: 15px; margin: 0 0 4px; }
+	</style>
+</head>
+<body>
+	<main>
+		<h1><img src="icons/32.png" alt="" /> Jobtrail</h1>
+		<p class="muted" style="margin-top: 6px">Save postings, fill applications from your profile, and track what you apply to, in your own Jobtrail.</p>
+
+		<section>
+			<h2>Connect</h2>
+			<form id="connect" class="stack">
+				<p class="muted">
+					Create a key on your Jobtrail's <strong>Agents</strong> page (under "Script or extension"). Name it for
+					this browser, such as "Firefox on laptop".
+				</p>
+				<label>Jobtrail address <input name="server" required placeholder="https://jobs.example.com" autocomplete="url" /></label>
+				<label>API key <input name="key" type="password" required placeholder="jt_…" autocomplete="new-password" spellcheck="false" /></label>
+				<div class="row">
+					<button type="submit" class="primary">Connect</button>
+					<button type="button" id="disconnect" hidden>Disconnect</button>
+				</div>
+				<p id="result" class="status" role="status"></p>
+			</form>
+		</section>
+
+		<section>
+			<h2>Tracking</h2>
+			<label class="check">
+				<input type="checkbox" id="autoTrack" />
+				<span>
+					When I submit an application on Greenhouse, Lever, Ashby or Workday, add it to Jobtrail as applied.
+					<span class="muted" style="display: block">On other sites, use the toolbar button to save a posting.</span>
+				</span>
+			</label>
+		</section>
+
+		<p class="muted" style="margin-top: 20px">
+			The extension talks only to the Jobtrail address above. It reads a page when you click its button or, if
+			tracking is on, when you submit an application on the sites listed. It never submits forms for you.
+		</p>
+	</main>
+	<script type="module" src="options.js"></script>
+</body>
+</html>

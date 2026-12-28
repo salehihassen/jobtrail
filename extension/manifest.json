@@ -1,0 +1,57 @@
+{
+	"manifest_version": 3,
+	"name": "Jobtrail",
+	"version": "0.1.0",
+	"description": "Save job postings to your own Jobtrail, autofill applications from your profile, and track what you apply to.",
+	"homepage_url": "https://github.com/salehihassen/jobtrail",
+	"icons": {
+		"16": "icons/16.png",
+		"32": "icons/32.png",
+		"48": "icons/48.png",
+		"128": "icons/128.png"
+	},
+	"action": {
+		"default_title": "Jobtrail",
+		"default_popup": "popup.html",
+		"default_icon": {
+			"16": "icons/16.png",
+			"32": "icons/32.png"
+		}
+	},
+	"options_ui": {
+		"page": "options.html",
+		"open_in_tab": true
+	},
+	"background": {
+		"service_worker": "background.js",
+		"scripts": ["background.js"]
+	},
+	"permissions": ["storage", "activeTab", "scripting"],
+	"content_scripts": [
+		{
+			"matches": [
+				"https://boards.greenhouse.io/*",
+				"https://job-boards.greenhouse.io/*",
+				"https://job-boards.eu.greenhouse.io/*",
+				"https://jobs.lever.co/*",
+				"https://jobs.eu.lever.co/*",
+				"https://jobs.ashbyhq.com/*",
+				"https://*.myworkdayjobs.com/*"
+			],
+			"js": ["page.js"],
+			"run_at": "document_idle"
+		}
+	],
+	"browser_specific_settings": {
+		"gecko": {
+			"id": "jobtrail@jobtrail.invalid",
+			"strict_min_version": "140.0",
+			"data_collection_permissions": {
+				"required": ["none"]
+			}
+		},
+		"gecko_android": {
+			"strict_min_version": "142.0"
+		}
+	}
+}
