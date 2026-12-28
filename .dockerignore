@@ -1,0 +1,14 @@
+node_modules
+.output
+.nitro
+.tanstack
+data
+coverage
+.git
+.github
+.vscode
+deploy
+Dockerfile
+*.log
+.env
+.env.*

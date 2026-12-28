@@ -1,0 +1,17 @@
+# One replica on SQLite with a persistent volume: the smallest setup.
+# For several replicas on PostgreSQL and S3, use ../postgres instead.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: jobtrail
+    includeSelectors: true
+resources:
+  - config.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+images:
+  - name: ghcr.io/salehihassen/jobtrail
+    newTag: main

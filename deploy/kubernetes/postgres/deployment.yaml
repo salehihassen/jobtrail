@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jobtrail
+spec:
+  # Replicas share PostgreSQL and the bucket; migrations take a lock.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+  template:
+    spec:
+      volumes:
+        - name: data
+          emptyDir: {}
+          persistentVolumeClaim: null

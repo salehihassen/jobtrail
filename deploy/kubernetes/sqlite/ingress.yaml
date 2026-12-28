@@ -1,0 +1,18 @@
+# Uses the cluster's default IngressClass (Traefik on k3s). Change the host,
+# and add TLS the way your cluster issues certificates.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jobtrail
+spec:
+  rules:
+    - host: jobs.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jobtrail
+                port:
+                  name: http

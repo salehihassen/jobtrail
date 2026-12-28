@@ -1,0 +1,40 @@
+# Two or more stateless replicas: PostgreSQL holds the data and an
+# S3-compatible bucket holds uploaded files. Add DATABASE_URL,
+# S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY to the "jobtrail" Secret:
+#   kubectl create secret generic jobtrail \
+#     --from-literal=AUTH_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=DATABASE_URL=postgres://jobtrail:…@postgres/jobtrail \
+#     --from-literal=S3_ACCESS_KEY_ID=… --from-literal=S3_SECRET_ACCESS_KEY=…
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: jobtrail
+    includeSelectors: true
+resources:
+  - ../sqlite
+  - pdb.yaml
+patches:
+  - path: deployment.yaml
+  - patch: |-
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: jobtrail-data
+      $patch: delete
+  - target:
+      kind: ConfigMap
+      name: jobtrail
+    patch: |-
+      - op: add
+        path: /data/STORAGE_DRIVER
+        value: s3
+      - op: add
+        path: /data/S3_ENDPOINT
+        value: https://s3.example.com
+      - op: add
+        path: /data/S3_BUCKET
+        value: jobtrail
+      - op: add
+        path: /data/S3_REGION
+        value: us-east-1
