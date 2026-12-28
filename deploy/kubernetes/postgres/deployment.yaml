@@ -11,7 +11,14 @@ spec:
       maxUnavailable: 0
   template:
     spec:
+      containers:
+        - name: jobtrail
+          # Nothing is stored on disk here. Without the volume, /data is
+          # read-only, so a Secret missing DATABASE_URL fails at start instead
+          # of quietly using a throwaway SQLite file per Pod.
+          volumeMounts:
+            - mountPath: /data
+              $patch: delete
       volumes:
         - name: data
-          emptyDir: {}
-          persistentVolumeClaim: null
+          $patch: delete

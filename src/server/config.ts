@@ -30,7 +30,7 @@ const schema = z.object({
 	// and which proxies may add to them. Better Auth reads a single-address
 	// x-forwarded-for by default, which is what Traefik in k3s sends.
 	CLIENT_IP_HEADERS: list,
-	TRUSTED_PROXIES: list,
+	TRUSTED_PROXIES: list.pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]))),
 	AUTH_SECRET: optional,
 	// Anyone may create an account while no account exists. Set to true to
 	// keep sign-up open after that.

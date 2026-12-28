@@ -84,8 +84,11 @@ For development, `pnpm dev` serves the app with hot reload on port 3000.
 
 Health checks: `/healthz` (the process is up) and `/readyz` (the database and storage answer).
 
-Run it behind a reverse proxy that sets the client IP header (Traefik, Caddy and nginx all do). Without one, sign-in
-rate limits can't tell visitors apart and share one limit.
+Run it behind a reverse proxy that **overwrites** the client IP header. Exposed directly, anyone can send a made-up
+`X-Forwarded-For` to dodge sign-in rate limits, and honest visitors share one limit. Traefik (k3s's default) and Caddy
+overwrite `X-Forwarded-For` by default. On nginx, add `proxy_set_header X-Real-IP $remote_addr;` and set
+`CLIENT_IP_HEADERS=x-real-ip`; nginx's usual `$proxy_add_x_forwarded_for` appends to what the client sent. If the
+header holds a chain of proxies, list them in `TRUSTED_PROXIES`.
 
 ## Agents
 
