@@ -5,6 +5,7 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 import type { Config } from "./config";
 import type { Db } from "./db";
 import { addMember, claimInvite, countUsers, finishInvite, PeopleError } from "./members";
+import { deliverResetToken, resetLinkHours } from "./passwords";
 
 // Sign-up sends the invite token in this header.
 export const inviteHeader = "x-jobtrail-invite";
@@ -20,7 +21,14 @@ export function createAuth(config: Config, { db, dialect, kind }: Db) {
 		secret: config.AUTH_SECRET ?? "jobtrail-development-secret-change-me",
 		trustedOrigins: config.TRUSTED_ORIGINS,
 		database: { dialect, type: kind },
-		emailAndPassword: { enabled: true, minPasswordLength: 10 },
+		emailAndPassword: {
+			enabled: true,
+			minPasswordLength: 10,
+			// No email is sent: admins create reset links (see passwords.ts).
+			sendResetPassword: async ({ token }) => deliverResetToken(token),
+			resetPasswordTokenExpiresIn: resetLinkHours * 60 * 60,
+			revokeSessionsOnPasswordReset: true,
+		},
 		// Every replica must see the same counts.
 		rateLimit: { storage: "database" },
 		telemetry: { enabled: false },

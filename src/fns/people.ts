@@ -10,6 +10,7 @@ import {
 	revokeInvite,
 	setRole,
 } from "#/server/members";
+import { createResetLink, resetLinkHours } from "#/server/passwords";
 import { adminOnly, signedIn } from "./session";
 
 // Account management. Each call is written out in full; see tracker.ts.
@@ -55,3 +56,13 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
 	.handler(async ({ context: { app, userId } }) => {
 		await removeAccount(app.db, app.storage, userId);
 	});
+
+// A one-time link that lets someone set a new password, for an admin to
+// pass on. Jobtrail sends no email.
+export const passwordResetLink = createServerFn({ method: "POST" })
+	.middleware([adminOnly])
+	.validator(z.object({ userId: z.string() }))
+	.handler(async ({ data, context: { app } }) => ({
+		...(await createResetLink(app, data.userId)),
+		hours: resetLinkHours,
+	}));

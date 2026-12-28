@@ -23,6 +23,14 @@ export function openApiDocument() {
 		security: [{ bearer: [] }],
 		paths: {
 			"/api/v1/me": { get: { summary: "Who this key belongs to", responses: ok } },
+			"/api/v1/export": {
+				get: {
+					summary: "Everything this account owns",
+					description:
+						"Applications with timelines and notes, resumes, the profile, activity, and uploaded files as base64. The same file as Download my data in Settings.",
+					responses: ok,
+				},
+			},
 			"/api/v1/overview": {
 				get: {
 					summary: "Where the search stands",

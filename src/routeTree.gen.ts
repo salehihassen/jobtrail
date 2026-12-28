@@ -10,10 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ExportRouteImport } from './routes/export'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ReadyzRouteImport } from './routes/readyz'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
@@ -26,6 +28,11 @@ import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExportRoute = ExportRouteImport.update({
+  id: '/export',
+  path: '/export',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthzRoute = HealthzRouteImport.update({
@@ -46,6 +53,11 @@ const McpRoute = McpRouteImport.update({
 const ReadyzRoute = ReadyzRouteImport.update({
   id: '/readyz',
   path: '/readyz',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -96,10 +108,12 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/export': typeof ExportRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/readyz': typeof ReadyzRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/agents': typeof AppAgentsRoute
   '/profile': typeof AppProfileRoute
   '/settings': typeof AppSettingsRoute
@@ -110,10 +124,12 @@ export interface FileRoutesByFullPath {
   '/resumes/': typeof AppResumesIndexRoute
 }
 export interface FileRoutesByTo {
+  '/export': typeof ExportRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/readyz': typeof ReadyzRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/agents': typeof AppAgentsRoute
   '/profile': typeof AppProfileRoute
   '/settings': typeof AppSettingsRoute
@@ -127,10 +143,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/export': typeof ExportRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/readyz': typeof ReadyzRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/_app/agents': typeof AppAgentsRoute
   '/_app/profile': typeof AppProfileRoute
   '/_app/settings': typeof AppSettingsRoute
@@ -145,10 +163,12 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/export'
     | '/healthz'
     | '/login'
     | '/mcp'
     | '/readyz'
+    | '/reset-password'
     | '/agents'
     | '/profile'
     | '/settings'
@@ -159,10 +179,12 @@ export interface FileRouteTypes {
     | '/resumes/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/export'
     | '/healthz'
     | '/login'
     | '/mcp'
     | '/readyz'
+    | '/reset-password'
     | '/agents'
     | '/profile'
     | '/settings'
@@ -175,10 +197,12 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/export'
     | '/healthz'
     | '/login'
     | '/mcp'
     | '/readyz'
+    | '/reset-password'
     | '/_app/agents'
     | '/_app/profile'
     | '/_app/settings'
@@ -192,10 +216,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ExportRoute: typeof ExportRoute
   HealthzRoute: typeof HealthzRoute
   LoginRoute: typeof LoginRoute
   McpRoute: typeof McpRoute
   ReadyzRoute: typeof ReadyzRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   FilesIdRoute: typeof FilesIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
@@ -208,6 +234,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/export': {
+      id: '/export'
+      path: '/export'
+      fullPath: '/export'
+      preLoaderRoute: typeof ExportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/healthz': {
@@ -236,6 +269,13 @@ declare module '@tanstack/react-router' {
       path: '/readyz'
       fullPath: '/readyz'
       preLoaderRoute: typeof ReadyzRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -326,10 +366,12 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ExportRoute: ExportRoute,
   HealthzRoute: HealthzRoute,
   LoginRoute: LoginRoute,
   McpRoute: McpRoute,
   ReadyzRoute: ReadyzRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   FilesIdRoute: FilesIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,

@@ -1,7 +1,15 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { CopyButton, errorMessage, formatDay, Icon, useToast } from "#/components/ui";
-import { cancelInvite, changeRole, deleteMyAccount, getPeople, inviteSomeone, removePerson } from "#/fns/people";
+import {
+	cancelInvite,
+	changeRole,
+	deleteMyAccount,
+	getPeople,
+	inviteSomeone,
+	passwordResetLink,
+	removePerson,
+} from "#/fns/people";
 import { getServerInfo } from "#/fns/session";
 import { authClient } from "#/lib/auth-client";
 import type { Role } from "#/lib/domain";
@@ -77,6 +85,15 @@ function People({ people }: { people: PeopleData }) {
 	const [link, setLink] = useState<{ url: string; email: string | null } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [removing, setRemoving] = useState<string | null>(null);
+	const [reset, setReset] = useState<{ url: string; email: string; hours: number } | null>(null);
+
+	async function resetLink(userId: string) {
+		try {
+			setReset(await passwordResetLink({ data: { userId } }));
+		} catch (error) {
+			toast(errorMessage(error), { tone: "error" });
+		}
+	}
 
 	async function invite(event: FormEvent) {
 		event.preventDefault();
@@ -152,6 +169,21 @@ function People({ people }: { people: PeopleData }) {
 				</div>
 			)}
 
+			{reset && (
+				<div className="animate-in mt-4 rounded-lg border-2 border-offer bg-offer/5 p-4" role="status">
+					<p className="text-sm font-semibold">
+						Send this link to {reset.email}. It sets a new password once, expires in {reset.hours} hours, and signs them
+						out everywhere.
+					</p>
+					<div className="mt-2 flex items-center gap-2">
+						<code className="min-w-0 flex-1 truncate rounded-md border border-rule bg-surface px-3 py-2 font-mono text-sm">
+							{reset.url}
+						</code>
+						<CopyButton value={reset.url} />
+					</div>
+				</div>
+			)}
+
 			<ul className="mt-4 divide-y divide-rule rounded-lg border border-rule">
 				{people.members.map((m) => (
 					<li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
@@ -181,6 +213,11 @@ function People({ people }: { people: PeopleData }) {
 								<option value="admin">Admin</option>
 							</select>
 						</label>
+						{!m.you && (
+							<button type="button" className="btn-quiet !py-1 text-sm" onClick={() => resetLink(m.id)}>
+								Reset password
+							</button>
+						)}
 						{!m.you &&
 							(removing === m.id ? (
 								<span className="flex items-center gap-2 text-sm">
@@ -239,10 +276,21 @@ function Account() {
 	const [confirm, setConfirm] = useState("");
 	const [open, setOpen] = useState(false);
 	return (
-		<section className="mt-6 rounded-lg border border-danger/30 p-5" aria-labelledby="account">
+		<section className="mt-6 rounded-lg border border-rule bg-surface p-5" aria-labelledby="account">
 			<h2 id="account" className="font-bold">
 				Your account
 			</h2>
+			<ChangePassword />
+
+			<h3 className="mt-6 border-t border-rule pt-5 font-semibold">Your data</h3>
+			<p className="mt-1 text-sm text-muted">
+				One JSON file with your applications, timelines, notes, resumes, profile, agent activity and uploaded files.
+			</p>
+			<a href="/export" download className="btn-quiet mt-3 inline-flex text-sm">
+				<Icon name="download" /> Download my data
+			</a>
+
+			<h3 className="mt-6 border-t border-rule pt-5 font-semibold text-danger">Delete your account</h3>
 			<p className="mt-1 text-sm text-muted">
 				Deleting your account removes your applications, resumes, files, profile and API keys from this site for good.
 			</p>
@@ -275,5 +323,83 @@ function Account() {
 				</button>
 			)}
 		</section>
+	);
+}
+
+function ChangePassword() {
+	const toast = useToast();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	async function submit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const formElement = event.currentTarget;
+		const form = new FormData(formElement);
+		const newPassword = String(form.get("new"));
+		if (newPassword !== String(form.get("confirm"))) {
+			setError("The two new passwords don't match.");
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		const result = await authClient.changePassword({
+			currentPassword: String(form.get("current")),
+			newPassword,
+			revokeOtherSessions: true,
+		});
+		setBusy(false);
+		if (result.error) {
+			setError(
+				result.error.code === "INVALID_PASSWORD"
+					? "Your current password isn't right."
+					: (result.error.message ?? "That didn't work. Try again."),
+			);
+			return;
+		}
+		formElement.reset();
+		toast("Password changed. Other devices are signed out.");
+	}
+
+	return (
+		<form onSubmit={submit} className="mt-4">
+			<h3 className="font-semibold">Change your password</h3>
+			<div className="mt-2 grid gap-3 sm:grid-cols-3">
+				<label className="min-w-0">
+					<span className="text-sm">Current password</span>
+					<input name="current" type="password" required autoComplete="current-password" className="field mt-1" />
+				</label>
+				<label className="min-w-0">
+					<span className="text-sm">New password</span>
+					<input
+						name="new"
+						type="password"
+						required
+						minLength={10}
+						autoComplete="new-password"
+						className="field mt-1"
+					/>
+				</label>
+				<label className="min-w-0">
+					<span className="text-sm">Type it again</span>
+					<input
+						name="confirm"
+						type="password"
+						required
+						minLength={10}
+						autoComplete="new-password"
+						className="field mt-1"
+					/>
+				</label>
+			</div>
+			{error && (
+				<p role="alert" className="mt-2 text-sm text-danger">
+					{error}
+				</p>
+			)}
+			<button type="submit" className="btn-primary mt-3" disabled={busy}>
+				Change password
+			</button>
+			<p className="mt-2 text-xs text-muted">At least 10 characters. Your other devices are signed out.</p>
+		</form>
 	);
 }
