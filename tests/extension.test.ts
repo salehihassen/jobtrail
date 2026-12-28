@@ -7,6 +7,16 @@ interface Page {
 	extract(doc?: Document, href?: string): Record<string, string>;
 	fill(profile: Record<string, unknown>, doc?: Document): { filled: string[] };
 	postingUrl(href: string): string;
+	isApplicationPage(href: string): boolean;
+	trackingSystem(host: string): string | null;
+	track(options: {
+		doc?: Document;
+		href?: () => string;
+		send: (posting: Record<string, string>) => Promise<boolean>;
+		enabled?: () => boolean;
+		trustedOnly?: boolean;
+		settleMs?: number;
+	}): void;
 }
 let page: Page;
 
@@ -171,5 +181,223 @@ describe("filling a form", () => {
 		const doc = load(`<label>Full name <input name="name" autocomplete="name"></label>`);
 		page.fill(profile, doc);
 		expect((doc.querySelector('[name="name"]') as HTMLInputElement).value).toBe("Ada Lovelace");
+	});
+});
+
+describe("reading edge cases", () => {
+	it("matches tracking systems by exact host, not lookalikes", () => {
+		expect(page.trackingSystem("boards.greenhouse.io")).toBe("greenhouse");
+		expect(page.trackingSystem("mygreenhouse.io")).toBeNull();
+		expect(page.trackingSystem("notlever.co")).toBeNull();
+		expect(page.trackingSystem("acme.wd5.myworkdayjobs.com")).toBe("workday");
+	});
+
+	it("skips salaries that aren't numbers and title parts that aren't there", () => {
+		const doc = load("<h1>Engineer</h1>");
+		document.title = "Engineer";
+		document.head.innerHTML += `<script type="application/ld+json">${JSON.stringify({
+			"@type": "JobPosting",
+			title: "Engineer",
+			hiringOrganization: "Acme",
+			baseSalary: { currency: "USD", value: { value: "Competitive" } },
+		})}</script>`;
+		expect(page.extract(doc, "https://jobs.lever.co/acme/x").salary).toBe("");
+		load("<div class='posting-headline'><h2>Engineer</h2></div>");
+		document.title = "Just a title";
+		expect(page.extract(document, "https://jobs.lever.co/acme-robotics/x").company).toBe("Acme Robotics");
+	});
+
+	it("names a Workday company after its tenant", () => {
+		const doc = load('<h2 data-automation-id="jobPostingHeader">Analyst</h2>');
+		expect(page.extract(doc, "https://acme.wd5.myworkdayjobs.com/en-US/External/job/X_R1/apply").company).toBe("Acme");
+	});
+
+	it("keeps fields within the server's limits", () => {
+		const doc = load("");
+		document.head.innerHTML = `<script type="application/ld+json">${JSON.stringify({
+			"@type": "JobPosting",
+			title: "Engineer",
+			hiringOrganization: "Acme",
+			employmentType: "x".repeat(150),
+		})}</script>`;
+		const posting = page.extract(doc, `https://example.com/jobs/1?${"a=1&".repeat(600)}`);
+		expect(posting.jobType?.length).toBe(100);
+		expect(posting.url).toBe("https://example.com/jobs/1");
+	});
+});
+
+describe("filling a form carefully", () => {
+	const profile = {
+		firstName: "Ada",
+		lastName: "Lovelace",
+		email: "ada@example.com",
+		phone: "+1 555 0100",
+		website: "https://ada.dev",
+		noticePeriod: "2 weeks",
+		requiresSponsorship: false,
+		answers: [{ question: "How did you hear about this position?", answer: "A friend" }],
+	};
+	const value = (doc: Document, name: string) => (doc.querySelector(`[name="${name}"]`) as HTMLInputElement).value;
+
+	it("skips fields inside hidden sections", () => {
+		const doc = load('<div style="display:none"><label>First name <input name="first"></label></div>');
+		expect(page.fill(profile, doc).filled).toEqual([]);
+	});
+
+	it("doesn't borrow another field's label", () => {
+		const doc = load(`
+			<fieldset><legend>Contact</legend>
+				<label for="phone">Phone</label><input id="phone" name="phone">
+				<input id="notes" name="notes">
+			</fieldset>`);
+		page.fill(profile, doc);
+		expect(value(doc, "phone")).toBe("+1 555 0100");
+		expect(value(doc, "notes")).toBe("");
+	});
+
+	it("checks exclusions against names and placeholders too", () => {
+		const doc = load(`
+			<input name="company_website" placeholder="Website">
+			<input name="phone_country_code" aria-label="Phone">
+			<input name="reference_full_name" placeholder="Full name">`);
+		expect(page.fill(profile, doc).filled).toEqual([]);
+	});
+
+	it("picks No, not an option that merely starts with it", () => {
+		const doc = load(`<label>Do you require sponsorship?
+			<select name="s"><option value="">Choose</option><option value="na">Not applicable</option><option value="no">No, I don't</option></select>
+		</label>`);
+		page.fill(profile, doc);
+		expect(value(doc, "s")).toBe("no");
+	});
+
+	it("doesn't answer a short label with a longer saved question, or fill history dates", () => {
+		const doc = load(`
+			<label>Position <input name="position"></label>
+			<div class="field"><label>Work experience start date</label><input name="exp_start"></div>
+			<label>How did you hear about this position? <input name="heard"></label>`);
+		page.fill(profile, doc);
+		expect(value(doc, "position")).toBe("");
+		expect(value(doc, "exp_start")).toBe("");
+		expect(value(doc, "heard")).toBe("A friend");
+	});
+});
+
+describe("noticing a submitted application", () => {
+	const application = `
+		<form id="f"><input type="email" name="email" value="ada@example.com"><input name="first_name" value="Ada">
+		<button type="submit">Submit application</button></form>`;
+	const setup = (html: string, href: string) => {
+		const doc = load(html);
+		const sent: Record<string, string>[] = [];
+		page.track({
+			doc,
+			href: () => href,
+			trustedOnly: false,
+			settleMs: 0,
+			send: async (posting) => {
+				sent.push(posting);
+				return true;
+			},
+		});
+		return { doc, sent };
+	};
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+	const submit = (doc: Document) => {
+		const form = doc.querySelector("form") as HTMLFormElement;
+		form.addEventListener("submit", (event) => event.preventDefault(), { once: true });
+		form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	};
+
+	it("knows application pages from search and sign-in pages", () => {
+		expect(page.isApplicationPage("https://boards.greenhouse.io/acme/jobs/123")).toBe(true);
+		expect(page.isApplicationPage("https://boards.greenhouse.io/acme")).toBe(false);
+		expect(page.isApplicationPage("https://jobs.lever.co/acme/1b2c3d4e-0000-4000-8000-123456789abc/apply")).toBe(true);
+		expect(page.isApplicationPage("https://jobs.lever.co/acme?team=eng")).toBe(false);
+		expect(
+			page.isApplicationPage("https://acme.wd5.myworkdayjobs.com/en-US/External/job/X_R1/apply/applyManually"),
+		).toBe(true);
+		expect(page.isApplicationPage("https://acme.wd5.myworkdayjobs.com/en-US/External/login")).toBe(false);
+	});
+
+	it("reports an application form once", async () => {
+		const { doc, sent } = setup(application, "https://boards.greenhouse.io/acme/jobs/123");
+		submit(doc);
+		submit(doc);
+		await settle();
+		expect(sent).toHaveLength(1);
+	});
+
+	it("ignores a search form on the same site", async () => {
+		const { doc, sent } = setup(
+			'<form><input name="q"><button type="submit">Submit</button></form>',
+			"https://boards.greenhouse.io/acme/jobs/123",
+		);
+		submit(doc);
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("ignores forms on pages that aren't applications", async () => {
+		const { doc, sent } = setup(application, "https://boards.greenhouse.io/acme");
+		submit(doc);
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("waits out the page's own checks and skips a submit they rejected", async () => {
+		const { doc, sent } = setup(application, "https://boards.greenhouse.io/acme/jobs/123");
+		doc.querySelector("input")?.setAttribute("aria-invalid", "true");
+		submit(doc);
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("tracks each posting in a single-page site", async () => {
+		let href = "https://jobs.ashbyhq.com/acme/1b2c3d4e-0000-4000-8000-123456789abc/application";
+		const doc = load(application);
+		const sent: string[] = [];
+		page.track({
+			doc,
+			href: () => href,
+			trustedOnly: false,
+			settleMs: 0,
+			send: async (posting) => {
+				sent.push(posting.url ?? "");
+				return true;
+			},
+		});
+		submit(doc);
+		href = "https://jobs.ashbyhq.com/acme/9f8e7d6c-0000-4000-8000-123456789abc/application";
+		submit(doc);
+		await settle();
+		expect(sent).toHaveLength(2);
+	});
+
+	it("ignores synthetic events when it should, and stops when tracking is off", async () => {
+		const doc = load(application);
+		const sent: unknown[] = [];
+		let on = true;
+		const send = async (posting: unknown) => {
+			sent.push(posting);
+			return true;
+		};
+		page.track({ doc, href: () => "https://boards.greenhouse.io/acme/jobs/1", settleMs: 0, send });
+		submit(doc);
+		await settle();
+		expect(sent).toEqual([]);
+		const other = load(application);
+		page.track({
+			doc: other,
+			href: () => "https://boards.greenhouse.io/acme/jobs/2",
+			trustedOnly: false,
+			settleMs: 0,
+			enabled: () => on,
+			send,
+		});
+		on = false;
+		submit(other);
+		await settle();
+		expect(sent).toEqual([]);
 	});
 });

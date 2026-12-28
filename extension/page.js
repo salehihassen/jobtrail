@@ -15,6 +15,19 @@
 
 	const clean = (/** @type {unknown} */ value) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
 
+	/** This exact host or one of its subdomains, never a lookalike such as notlever.co. */
+	const onHost = (/** @type {string} */ host, /** @type {string} */ domain) =>
+		host === domain || host.endsWith(`.${domain}`);
+
+	/** The tracking system a host belongs to, if it's one the extension knows. */
+	function trackingSystem(/** @type {string} */ host) {
+		if (onHost(host, "greenhouse.io")) return "greenhouse";
+		if (onHost(host, "lever.co")) return "lever";
+		if (host === "jobs.ashbyhq.com") return "ashby";
+		if (onHost(host, "myworkdayjobs.com")) return "workday";
+		return null;
+	}
+
 	/** Text of an HTML fragment, keeping paragraph and list breaks. */
 	function htmlToText(/** @type {string} */ html) {
 		// An inert document: nothing in the markup loads or runs.
@@ -35,9 +48,9 @@
 		try {
 			const url = new URL(href);
 			url.hash = "";
-			if (url.hostname.endsWith("lever.co")) url.pathname = url.pathname.replace(/\/apply\/?$/, "");
+			if (onHost(url.hostname, "lever.co")) url.pathname = url.pathname.replace(/\/apply\/?$/, "");
 			if (url.hostname === "jobs.ashbyhq.com") url.pathname = url.pathname.replace(/\/application\/?$/, "");
-			if (url.hostname.endsWith("myworkdayjobs.com")) url.pathname = url.pathname.replace(/\/apply(\/.*)?$/, "");
+			if (onHost(url.hostname, "myworkdayjobs.com")) url.pathname = url.pathname.replace(/\/apply(\/.*)?$/, "");
 			return url.toString();
 		} catch {
 			return href;
@@ -83,8 +96,10 @@
 		const pay = posting.baseSalary ?? posting.estimatedSalary;
 		if (!pay || typeof pay !== "object") return clean(pay);
 		const value = pay.value ?? pay;
-		const min = value.minValue ?? value.value;
-		const max = value.maxValue;
+		const number = (/** @type {unknown} */ n) =>
+			n == null || n === "" ? null : Number.isFinite(Number(n)) ? Number(n) : null;
+		const min = number(value.minValue ?? value.value);
+		const max = number(value.maxValue);
 		if (min == null) return "";
 		const amount = (/** @type {number} */ n) => Number(n).toLocaleString("en-US");
 		const range = max != null && max !== min ? `${amount(min)}–${amount(max)}` : amount(min);
@@ -115,36 +130,51 @@
 		}
 
 		// Applicant tracking systems whose pages lack (or trim) JSON-LD.
-		if (host.endsWith("greenhouse.io")) {
+		const system = trackingSystem(host);
+		/** The part of the page title before or after a separator, only if it's there. */
+		const titlePart = (/** @type {string} */ separator, /** @type {"first" | "last"} */ which) => {
+			const parts = doc.title.split(separator);
+			return parts.length > 1 ? clean(which === "first" ? parts[0] : parts[parts.length - 1]) : "";
+		};
+		if (system === "greenhouse") {
 			out.title ||= text(".app-title, .job__title h1, h1", doc);
 			out.company ||= text(".company-name", doc).replace(/^at\s+/i, "");
 			out.location ||= text(".location, .job__location", doc);
 			out.description ||= text("#content, .job__description", doc);
-		} else if (host.endsWith("lever.co")) {
+		} else if (system === "lever") {
 			out.title ||= text(".posting-headline h2", doc);
 			out.location ||= text(".posting-categories .location, .sort-by-location", doc);
 			out.description ||= text(".posting-page .section-wrapper, .content", doc);
-			out.company ||= clean(doc.title.split(" - ")[0]);
-		} else if (host === "jobs.ashbyhq.com") {
+			out.company ||= titlePart(" - ", "first");
+		} else if (system === "ashby") {
 			out.title ||= text("h1", doc);
-			out.company ||= clean(doc.title.split(" @ ").pop());
-		} else if (host.endsWith("myworkdayjobs.com")) {
+			out.company ||= titlePart(" @ ", "last");
+		} else if (system === "workday") {
 			out.title ||= text('[data-automation-id="jobPostingHeader"]', doc);
 			out.location ||= text('[data-automation-id="locations"] dd', doc);
 			out.description ||= text('[data-automation-id="jobPostingDescription"]', doc);
-		} else if (host.endsWith("linkedin.com")) {
+			// acme.wd5.myworkdayjobs.com: the tenant is the company.
+			const tenant = host.split(".")[0] ?? "";
+			out.company ||= meta("og:site_name", doc) || tenant.charAt(0).toUpperCase() + tenant.slice(1);
+		} else if (onHost(host, "linkedin.com")) {
 			out.title ||= text(".job-details-jobs-unified-top-card__job-title, .top-card-layout__title", doc);
 			out.company ||= text(".job-details-jobs-unified-top-card__company-name, .topcard__org-name-link", doc);
 			out.description ||= text("#job-details, .description__text", doc);
 		}
 
 		out.title ||= meta("og:title", doc) || text("h1", doc) || clean(doc.title);
-		out.company ||= meta("og:site_name", doc) || host.replace(/^(www|jobs|careers|boards)\./, "");
+		// On a tracking system the first path segment is the company's board,
+		// as in jobs.lever.co/acme.
+		const board = system && system !== "workday" ? (new URL(url).pathname.split("/")[1] ?? "") : "";
+		const boardName = board.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+		out.company ||= meta("og:site_name", doc) || boardName || host.replace(/^(www|jobs|careers|boards)\./, "");
 		out.description ||= meta("description", doc) || meta("og:description", doc);
+		// The server's limits for each field.
 		out.description = out.description.slice(0, 100_000);
-		for (const key of /** @type {const} */ (["company", "title", "location", "jobType", "salary"])) {
-			out[key] = out[key].slice(0, 200);
-		}
+		for (const key of /** @type {const} */ (["company", "title", "location"])) out[key] = out[key].slice(0, 200);
+		for (const key of /** @type {const} */ (["jobType", "salary"])) out[key] = out[key].slice(0, 100);
+		if (out.url.length > 2000) out.url = out.url.split("?")[0] ?? "";
+		if (out.url.length > 2000) out.url = "";
 		return out;
 	}
 
@@ -157,24 +187,24 @@
 		{
 			key: "fullName",
 			autocomplete: ["name"],
-			match: /^\s*(full|legal|your)?\s*name\s*\*?\s*$|full.?name|legal.?name/i,
-			avoid: /company|employer|school|university|reference|first|last|preferred|user/i,
+			match: /^\s*(full|legal|your|candidate)?\s*name\s*\*?\s*$|full.?name|legal.?name|candidate.?name/i,
+			avoid: /company|employer|school|university|reference|referr|manager|first|last|middle|preferred|user|file/i,
 		},
 		{ key: "preferredName", autocomplete: ["nickname"], match: /preferred.?name|nickname/i },
-		{ key: "email", autocomplete: ["email"], match: /e-?mail/i },
+		{ key: "email", autocomplete: ["email"], match: /e-?mail/i, avoid: /reference|referr|manager|confirm/i },
 		{
 			key: "phone",
 			autocomplete: ["tel", "tel-national"],
 			match: /phone|mobile|\btel\b/i,
-			avoid: /extension|country/i,
+			avoid: /extension|country|code|type|reference|referr/i,
 		},
-		{ key: "linkedin", match: /linked.?in/i },
-		{ key: "github", match: /git.?hub/i },
+		{ key: "linkedin", match: /linked.?in/i, avoid: /company|reference|referr/i },
+		{ key: "github", match: /git.?hub/i, avoid: /company|reference|referr/i },
 		{
 			key: "website",
 			autocomplete: ["url"],
 			match: /website|portfolio|personal.?(site|page|url)|blog/i,
-			avoid: /linked.?in|git.?hub|company/i,
+			avoid: /linked.?in|git.?hub|company|employer|reference|referr/i,
 		},
 		{
 			key: "location",
@@ -183,7 +213,12 @@
 		},
 		{ key: "pronouns", match: /pronoun/i },
 		{ key: "salaryExpectation", match: /salary|compensation|pay expectation/i },
-		{ key: "noticePeriod", match: /notice period|earliest start|available to start|start date/i },
+		// Not "start date" on its own: work and education history ask that too.
+		{
+			key: "noticePeriod",
+			match: /notice period|earliest (possible )?start|available to start|when can you start/i,
+			avoid: /experience|employment|education|school|degree|position held/i,
+		},
 		{ key: "workAuthorization", match: /authori[sz]ed to work|work authori[sz]ation|right to work|eligible to work/i },
 		{ key: "requiresSponsorship", match: /sponsor/i },
 		{ key: "willingToRelocate", match: /relocat/i },
@@ -196,27 +231,53 @@
 			.replace(/\s+/g, " ")
 			.trim();
 
-	/** Everything a field says about itself: its label, name, placeholder and question. */
+	/**
+	 * What a field says about itself. `label` is what a person reads (its own
+	 * label, or failing that its wrapper's question); `attrs` is its name, id
+	 * and placeholder; `hint` is both.
+	 */
 	function describe(/** @type {HTMLElement} */ el, doc = document) {
-		const parts = [];
+		const own = [];
 		const id = el.getAttribute("id");
-		if (id) parts.push(doc.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent);
-		parts.push(el.closest("label")?.textContent);
+		if (id) own.push(doc.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent);
+		own.push(el.closest("label")?.textContent);
 		const labelledBy = el.getAttribute("aria-labelledby");
-		if (labelledBy) for (const ref of labelledBy.split(/\s+/)) parts.push(doc.getElementById(ref)?.textContent);
-		parts.push(el.getAttribute("aria-label"), el.getAttribute("placeholder"));
-		// Questions often sit in the field's wrapper rather than in a <label>.
-		const wrapper = el.closest(".field, .application-question, [data-automation-id^='formField'], fieldset, li");
-		const legend = wrapper?.querySelector("legend, label, .application-label, .text");
-		if (legend && !legend.contains(el)) parts.push(legend.textContent);
-		const label = clean(parts.filter(Boolean).join(" "));
-		return { label, hint: [label, el.getAttribute("name"), id].filter(Boolean).join(" ") };
+		if (labelledBy) for (const ref of labelledBy.split(/\s+/)) own.push(doc.getElementById(ref)?.textContent);
+		own.push(el.getAttribute("aria-label"));
+		let label = clean(own.filter(Boolean).join(" "));
+		if (!label) {
+			// Questions often sit in the field's wrapper instead of a <label>. Use one
+			// only if it doesn't belong to another field, and only a fieldset's own
+			// legend.
+			const wrapper = el.closest(".field, .application-question, [data-automation-id^='formField'], fieldset, li");
+			const question =
+				wrapper instanceof HTMLFieldSetElement
+					? wrapper.querySelector(":scope > legend")
+					: [...(wrapper?.querySelectorAll("label, .application-label, .text") ?? [])].find((candidate) => {
+							const target = candidate.getAttribute("for");
+							return !candidate.contains(el) && (!target || target === id);
+						});
+			label = clean(question?.textContent);
+		}
+		const attrs = [el.getAttribute("name"), id, el.getAttribute("placeholder")].filter(Boolean).join(" ");
+		return { label, attrs, hint: [label, attrs].filter(Boolean).join(" ") };
 	}
 
 	function visible(/** @type {HTMLElement} */ el) {
-		if (el.closest("[hidden], [aria-hidden='true']")) return false;
-		const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-		return !style || (style.display !== "none" && style.visibility !== "hidden");
+		if (el.closest("[hidden], [aria-hidden='true'], [inert]")) return false;
+		if (
+			typeof el.checkVisibility === "function" &&
+			!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+		) {
+			return false;
+		}
+		// display isn't inherited, so look at every ancestor too.
+		const view = el.ownerDocument.defaultView;
+		for (let node = /** @type {Element | null} */ (el); node; node = node.parentElement) {
+			const style = view?.getComputedStyle(node);
+			if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+		}
+		return true;
 	}
 
 	/** Sets a value the way typing would, so React and other frameworks notice. */
@@ -239,8 +300,9 @@
 		const options = [...select.options].filter((o) => o.value !== "");
 		const option =
 			options.find((o) => normalize(o.text) === target) ??
-			options.find((o) => normalize(o.text).startsWith(target)) ??
-			options.find((o) => target.length > 3 && normalize(o.text).includes(target));
+			// Whole words only: "No" means "No, I don't", not "Not applicable".
+			options.find((o) => normalize(o.text).startsWith(`${target} `)) ??
+			options.find((o) => target.length > 3 && ` ${normalize(o.text)} `.includes(` ${target} `));
 		if (!option) return false;
 		setValue(select, option.value);
 		return true;
@@ -274,19 +336,20 @@
 			if (!["text", "email", "tel", "url", "search", "textarea", "select", "select-one"].includes(type)) continue;
 			if (el.value.trim() !== "") continue;
 
-			const { label, hint } = describe(el, doc);
+			const { label, attrs, hint } = describe(el, doc);
 			const autocomplete = (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).pop() ?? "";
 			const field =
 				profileFields.find((f) => f.autocomplete?.includes(autocomplete)) ??
-				profileFields.find((f) => f.match.test(hint) && !f.avoid?.test(label));
+				profileFields.find((f) => (f.match.test(label) || f.match.test(attrs)) && !f.avoid?.test(hint));
 			let value = field ? valueFor(field.key, profile) : "";
 			if (!value) {
-				// A saved answer whose question matches this field's question.
+				// A saved answer to this question: the field asks the saved question,
+				// or a close variant of at least four words.
 				const asked = normalize(label);
 				value =
-					(asked.length >= 8 &&
-						answers.find((a) => asked.includes(a.question) || a.question.includes(asked))?.answer) ||
-					"";
+					answers.find(
+						(a) => asked.includes(a.question) || (asked.split(" ").length >= 4 && a.question.includes(asked)),
+					)?.answer ?? "";
 			}
 			if (!value) continue;
 			if (el instanceof HTMLSelectElement) {
@@ -305,44 +368,139 @@
 	// ---- Noticing a submitted application ----------------------------------
 
 	const submitButton = /^\s*(submit|send)(\s+(my|your))?(\s+application)?\s*$/i;
-	let reported = false;
 
-	function report() {
-		if (reported) return;
-		reported = true;
-		const posting = extract();
-		chrome.runtime.sendMessage({ type: "applied", posting }).catch(() => {
-			reported = false;
-		});
+	/**
+	 * Pages where an application is submitted: a posting or its apply flow,
+	 * not job search, sign-in or job-alert pages on the same host.
+	 */
+	function isApplicationPage(/** @type {string} */ href) {
+		const url = new URL(href);
+		const path = url.pathname;
+		switch (trackingSystem(url.hostname)) {
+			case "greenhouse":
+				return /\/jobs\/\d+/.test(path) || path.includes("job_app") || url.searchParams.has("gh_jid");
+			case "lever":
+				return /^\/[^/]+\/[0-9a-f-]{36}(\/apply)?\/?$/i.test(path);
+			case "ashby":
+				return /^\/[^/]+\/[0-9a-f-]{36}(\/application)?\/?$/i.test(path);
+			case "workday":
+				return /\/job\/.+\/apply/.test(path);
+			default:
+				return false;
+		}
 	}
 
-	function watchForSubmit() {
-		// A form's submit event fires only after the browser's own checks pass.
-		document.addEventListener("submit", () => report(), true);
-		// Single-page forms (Ashby, Workday) submit from a button without a form.
-		document.addEventListener(
+	/** A form (or page section) that asks what an application asks: an email, and a name or a resume. */
+	function isApplicationForm(/** @type {ParentNode} */ root) {
+		const has = (/** @type {string} */ selector) => root.querySelector(selector) !== null;
+		const email = has(
+			'input[type="email"], input[autocomplete~="email"], input[name*="email" i], input[id*="email" i]',
+		);
+		const person =
+			has('input[type="file"]') ||
+			has('input[autocomplete~="name"], input[autocomplete~="given-name"], input[name*="name" i], input[id*="name" i]');
+		return email && person;
+	}
+
+	const flagged = (/** @type {ParentNode} */ root) => root.querySelector('[aria-invalid="true"]') !== null;
+
+	/**
+	 * Watches for an application being submitted and calls send once per
+	 * posting. send resolves to whether it was recorded; if not, a later submit
+	 * tries again.
+	 * @param {{
+	 *   doc?: Document,
+	 *   href?: () => string,
+	 *   send: (posting: Posting) => Promise<boolean>,
+	 *   enabled?: () => boolean,
+	 *   trustedOnly?: boolean,
+	 *   settleMs?: number,
+	 * }} options
+	 */
+	function track({
+		doc = document,
+		href = () => location.href,
+		send,
+		enabled = () => true,
+		trustedOnly = true,
+		settleMs = 2000,
+	}) {
+		/** @type {Set<string>} */
+		const reported = new Set();
+
+		/** The posting as it is when the person submits, before any navigation. */
+		const current = () => extract(doc, href());
+
+		function report(/** @type {Posting} */ posting) {
+			if (reported.has(posting.url)) return;
+			reported.add(posting.url);
+			send(posting)
+				.then((ok) => {
+					if (!ok) reported.delete(posting.url);
+				})
+				.catch(() => reported.delete(posting.url));
+		}
+
+		// Pages that check fields in JavaScript do it after the click or submit;
+		// wait, and skip it if they flagged anything.
+		function afterChecks(/** @type {ParentNode & Node} */ root) {
+			const posting = current();
+			setTimeout(() => {
+				if (root.isConnected && flagged(root)) return;
+				report(posting);
+			}, settleMs);
+		}
+
+		const ready = (/** @type {Event} */ event) =>
+			(!trustedOnly || event.isTrusted) && enabled() && isApplicationPage(href());
+
+		doc.addEventListener(
 			"click",
 			(event) => {
+				if (!ready(event)) return;
 				const target = /** @type {Element | null} */ (event.target);
 				const button = target?.closest?.("button, input[type=submit], [role=button]");
-				if (!button) return;
+				if (!button || button.matches(":disabled, [aria-disabled='true']")) return;
 				const label = clean(button.textContent || button.getAttribute("value") || button.getAttribute("aria-label"));
-				if (submitButton.test(label) && !button.closest("form")) report();
+				if (!submitButton.test(label)) return;
+				const form = button.closest("form");
+				const root = form ?? button.closest("[role=dialog], main") ?? doc.body;
+				if (!isApplicationForm(root) || (form && !form.checkValidity())) return;
+				afterChecks(root);
 			},
 			true,
 		);
+
+		// After the page's own handlers: if none took over the submit, the browser
+		// is about to leave the page, so report now.
+		doc.defaultView?.addEventListener("submit", (event) => {
+			if (!ready(event)) return;
+			const form = event.target;
+			if (!(form instanceof HTMLFormElement) || !isApplicationForm(form) || !form.checkValidity()) return;
+			if (event.defaultPrevented) afterChecks(form);
+			else report(current());
+		});
 	}
 
-	g.jobtrailPage = { extract, fill, postingUrl, htmlToText };
+	g.jobtrailPage = { extract, fill, postingUrl, htmlToText, track, isApplicationPage, trackingSystem };
 
-	// Loaded by manifest.json on a tracking system: watch for the submit if the
-	// person left automatic tracking on.
-	if (typeof chrome !== "undefined" && chrome.storage?.local && !g.jobtrailInjected) {
+	// Loaded by manifest.json on a tracking system: track submits while the
+	// person has automatic tracking on (it can change while the page is open).
+	if (typeof chrome !== "undefined" && chrome.storage?.local && trackingSystem(location.hostname)) {
+		let on = true;
 		chrome.storage.local
 			.get("autoTrack")
 			.then(({ autoTrack }) => {
-				if (autoTrack !== false) watchForSubmit();
+				on = autoTrack !== false;
 			})
 			.catch(() => {});
+		chrome.storage.onChanged.addListener((changes, area) => {
+			if (area === "local" && changes.autoTrack) on = changes.autoTrack.newValue !== false;
+		});
+		track({
+			enabled: () => on,
+			send: (posting) =>
+				chrome.runtime.sendMessage({ type: "applied", posting }).then((response) => response?.ok === true),
+		});
 	}
 })();

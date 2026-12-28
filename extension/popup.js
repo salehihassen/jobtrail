@@ -1,13 +1,24 @@
 // @ts-check
 import { applicationLink, call, capture, connection } from "./api.js";
 
+/** @type {Record<string, string>} */
+const stageLabels = {
+	saved: "Saved",
+	applied: "Applied",
+	screen: "Screen",
+	interviewing: "Interviewing",
+	offer: "Offer",
+	withdrawn: "Withdrawn",
+	ghosted: "Ghosted",
+	rejected: "Rejected",
+};
+
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const form = /** @type {HTMLFormElement} */ ($("posting"));
 const message = $("message");
 
 /** @param {string} text @param {"ok" | "error" | ""} [tone] @param {{ href: string, label: string }} [link] */
 function say(text, tone = "", link) {
-	message.hidden = false;
 	message.className = `status ${tone}`;
 	message.textContent = text;
 	if (link) {
@@ -32,17 +43,7 @@ async function inPage(/** @type {string} */ fn, /** @type {unknown[]} */ args = 
 		target,
 		func: () => Boolean(/** @type {any} */ (globalThis).jobtrailPage),
 	});
-	if (!loaded) {
-		// Mark it as injected so it doesn't also watch for submits on sites
-		// that aren't listed tracking systems.
-		await chrome.scripting.executeScript({
-			target,
-			func: () => {
-				/** @type {any} */ (globalThis).jobtrailInjected = true;
-			},
-		});
-		await chrome.scripting.executeScript({ target, files: ["page.js"] });
-	}
+	if (!loaded) await chrome.scripting.executeScript({ target, files: ["page.js"] });
 	const [{ result }] = await chrome.scripting.executeScript({
 		target,
 		args: /** @type {[string, unknown[]]} */ ([fn, args]),
@@ -65,7 +66,7 @@ async function start() {
 		? [await chrome.tabs.get(forced)]
 		: await chrome.tabs.query({ active: true, currentWindow: true });
 	tabId = tab?.id;
-	if (!tab?.url || !/^https?:/.test(tab.url) || tab.url.startsWith(conn.server)) {
+	if (!tab?.url || !/^https?:/.test(tab.url) || new URL(tab.url).origin === new URL(conn.server).origin) {
 		$("unsupported").hidden = false;
 		return;
 	}
@@ -81,12 +82,20 @@ async function start() {
 	}
 	$("where").textContent = `Saves to ${new URL(conn.server).host}`;
 
-	// Already tracked? Say so, and default to its current stage.
+	// Already tracked? Say so, show its current stage, and save edits to it.
+	const statusField = /** @type {HTMLSelectElement} */ (form.elements.namedItem("status"));
+	/** @type {{ id: string, status: string } | undefined} */
+	let existing;
 	try {
 		const found = await call(conn, `applications?url=${encodeURIComponent(posting.url ?? "")}`);
-		const existing = found?.applications?.[0];
+		existing = found?.applications?.[0];
 		if (existing) {
-			say(`Already tracked as ${existing.status}.`, "ok", { href: applicationLink(conn, existing.id), label: "Open" });
+			const stage = stageLabels[existing.status] ?? existing.status;
+			if (![...statusField.options].some((o) => o.value === existing?.status)) {
+				statusField.add(new Option(stage, existing.status));
+			}
+			statusField.value = existing.status;
+			say(`Already tracked: ${stage}.`, "ok", { href: applicationLink(conn, existing.id), label: "Open" });
 			/** @type {HTMLButtonElement} */ ($("save")).textContent = "Update in Jobtrail";
 		}
 	} catch (error) {
@@ -101,12 +110,22 @@ async function start() {
 		try {
 			const edited = { ...posting };
 			for (const name of ["company", "title", "location"]) edited[name] = String(data.get(name) ?? "").trim();
-			const status = data.get("status") === "applied" ? "applied" : "saved";
-			const { application, created } = await capture(conn, edited, status);
-			say(created ? "Saved." : "Updated.", "ok", {
-				href: applicationLink(conn, application.id),
-				label: "Open in Jobtrail",
-			});
+			const status = String(data.get("status") ?? "saved");
+			if (existing) {
+				// Your edits win over what's tracked; capture only fills gaps.
+				const patch = { company: edited.company, title: edited.title, location: edited.location || null };
+				const updated = await call(conn, `applications/${encodeURIComponent(existing.id)}`, {
+					method: "PATCH",
+					json: status === existing.status ? patch : { ...patch, status },
+				});
+				existing = { id: existing.id, status: updated.status ?? status };
+				say("Updated.", "ok", { href: applicationLink(conn, existing.id), label: "Open in Jobtrail" });
+			} else {
+				const { application } = await capture(conn, edited, status === "applied" ? "applied" : "saved");
+				existing = { id: application.id, status: application.status };
+				/** @type {HTMLButtonElement} */ ($("save")).textContent = "Update in Jobtrail";
+				say("Saved.", "ok", { href: applicationLink(conn, application.id), label: "Open in Jobtrail" });
+			}
 		} catch (error) {
 			say(error instanceof Error ? error.message : String(error), "error");
 		} finally {

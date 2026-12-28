@@ -9,18 +9,22 @@ const field = (/** @type {string} */ name) => /** @type {HTMLInputElement} */ (f
 
 /** @param {string} text @param {"ok" | "error"} tone */
 function say(text, tone) {
-	result.hidden = false;
 	result.className = `status ${tone}`;
 	result.textContent = text;
 }
 
+/** Connected: the key stays saved but never goes back into the page. */
+function showConnected(/** @type {string} */ server) {
+	field("server").value = server;
+	field("key").value = "";
+	field("key").required = false;
+	field("key").placeholder = "Saved. Paste a new key to replace it.";
+	disconnect.hidden = false;
+}
+
 async function load() {
 	const conn = await connection();
-	if (conn) {
-		field("server").value = conn.server;
-		field("key").value = conn.key;
-		disconnect.hidden = false;
-	}
+	if (conn) showConnected(conn.server);
 	const { autoTrack: on } = await chrome.storage.local.get("autoTrack");
 	autoTrack.checked = on !== false;
 }
@@ -34,21 +38,27 @@ form.addEventListener("submit", async (event) => {
 		say("That doesn't look like a web address.", "error");
 		return;
 	}
-	const key = field("key").value.trim();
+	const key = field("key").value.trim() || (await connection())?.key || "";
+	const button = /** @type {HTMLButtonElement} */ (form.querySelector("button[type=submit]"));
+	button.disabled = true;
+	say("Checking the key…", "ok");
 	try {
 		const me = await call({ server, key }, "me");
 		await chrome.storage.local.set({ server, key });
-		field("server").value = server;
-		disconnect.hidden = false;
+		showConnected(server);
 		say(`Connected to ${new URL(server).host}${me?.key ? ` as "${me.key}"` : ""}.`, "ok");
 	} catch (error) {
 		say(error instanceof Error ? error.message : String(error), "error");
+	} finally {
+		button.disabled = false;
 	}
 });
 
 disconnect.addEventListener("click", async () => {
 	await chrome.storage.local.remove(["server", "key"]);
 	form.reset();
+	field("key").required = true;
+	field("key").placeholder = "jt_…";
 	disconnect.hidden = true;
 	say("Disconnected. The key still works until you revoke it on the Agents page.", "ok");
 });

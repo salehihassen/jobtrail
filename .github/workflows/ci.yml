@@ -47,8 +47,8 @@ jobs:
       # Mozilla's linter checks the manifest and code against Firefox's rules.
       # Its one warning is expected: Firefox ignores the service_worker key
       # that Chrome uses, and Chrome ignores the scripts key Firefox uses.
-      - run: npx --yes web-ext@10.10.0 lint --source-dir extension --self-hosted
-      - run: npx --yes web-ext@10.10.0 build --source-dir extension --artifacts-dir dist --filename jobtrail-extension.zip
+      - run: npx --yes web-ext@10.10.0 lint --source-dir extension --self-hosted --ignore-files tsconfig.json
+      - run: npx --yes web-ext@10.10.0 build --source-dir extension --ignore-files tsconfig.json --artifacts-dir dist --filename jobtrail-extension.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jobtrail-extension

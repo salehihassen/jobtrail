@@ -91,7 +91,8 @@ button,
 	background: var(--surface);
 	text-decoration: none;
 }
-button.primary {
+button.primary,
+.button.primary {
 	background: var(--accent);
 	color: var(--accent-ink);
 	border-color: var(--accent);
@@ -123,6 +124,12 @@ button:disabled {
 .status.error {
 	border-color: color-mix(in srgb, var(--danger) 50%, transparent);
 	color: var(--danger);
+}
+/* Live regions stay in the page so the first message is announced; empty, they take no room. */
+.status:empty {
+	padding: 0;
+	border: 0;
+	margin: 0;
 }
 .check {
 	display: flex;
