@@ -18,16 +18,16 @@
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
-    "@better-auth/api-key": "^1.7.30",
+    "@better-auth/api-key": "^1.7.32",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@tanstack/react-router": "1.171.0",
-    "@tanstack/react-start": "1.170.1",
+    "@tanstack/react-router": "1.172.1",
+    "@tanstack/react-start": "1.170.3",
     "aws4fetch": "^1.0.20",
-    "better-auth": "^1.7.30",
-    "kysely": "^0.29.9",
-    "marked": "^18.4.2",
-    "nitro": "3.0.260610-beta",
+    "better-auth": "^1.7.32",
+    "kysely": "^0.29.10",
+    "marked": "^18.4.4",
+    "nitro": "3.0.26122300",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -35,14 +35,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.4",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "pnpm": {
